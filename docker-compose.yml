@@ -17,4 +17,6 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ${HOME}/.docker/config.json:/config.json:ro
     command: --interval 300 oldenbyte-app-1
+    environment:
+      - DOCKER_API_VERSION=1.44   # containrrr watchtower defaults to API 1.25, Docker 29 needs 1.40+
     restart: unless-stopped
