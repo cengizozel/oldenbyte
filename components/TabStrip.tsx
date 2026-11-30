@@ -1,5 +1,6 @@
 "use client";
 
+import { stopWheelGlide, wheelScroll } from "@/lib/smoothWheel";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import type { Widget } from "@/lib/widgets";
 import { colorMap } from "@/lib/widgets";
@@ -174,6 +175,8 @@ export default function TabStrip({ order, activeId, instances, editing, hidden =
   // still scrolls it; a press on a tab carries its index for reordering.
   function onPointerDown(e: PointerEvent) {
     skipClick.current = false;
+    // A press takes the row from a wheel glide still under way.
+    if (listRef.current) stopWheelGlide(listRef.current);
     if (e.button !== 0) return;
     const i = Number((e.target as Element).closest("[data-tab-index]")?.getAttribute("data-tab-index") ?? -1);
     // Edit mode: only a press on a tab is ours (it reorders); a press on the
@@ -365,7 +368,8 @@ export default function TabStrip({ order, activeId, instances, editing, hidden =
     if (!d) return;
     e.preventDefault();
     stopFling();
-    scrollRow(list, list.scrollLeft + d, 0, false);
+    // Eased, so a wheel notch glides instead of jumping (lib/smoothWheel).
+    wheelScroll(list, d);
   }
   // A click anywhere on a tab (icon, name, gap inside it) shows it. Handled
   // natively, like the pointer events, because the icon and name are portals.
@@ -534,7 +538,7 @@ export default function TabStrip({ order, activeId, instances, editing, hidden =
         ref={listRef}
         style={{ touchAction: editing ? "none" : undefined }}
         inert={showActions}
-        className={`relative flex items-center gap-3 min-w-0 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${HEADER_SWAP.main} ${editing ? "cursor-grab" : "cursor-default"} ${
+        className={`relative flex items-center gap-3 min-w-0 pb-1 -mb-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${HEADER_SWAP.main} ${editing ? "cursor-grab" : "cursor-default"} ${
           showActions ? HEADER_SWAP.mainHidden : ""
         }`}
       >

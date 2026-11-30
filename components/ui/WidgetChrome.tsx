@@ -1,5 +1,6 @@
 "use client";
 
+import { stopWheelGlide, wheelScroll } from "@/lib/smoothWheel";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type Ref, type RefObject } from "react";
 import { FaceShownContext, SheetCancelContext } from "./FlipCard";
 import { createPortal } from "react-dom";
@@ -277,12 +278,8 @@ export function OptionsScroller({ start, end, className = "" }: { start?: ReactN
     // when it has more to show that way.
     const onWheel = (e: WheelEvent) => {
       if (e.ctrlKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
-      const max = el.scrollWidth - el.clientWidth;
-      if (max <= 0) return;
-      const next = Math.max(0, Math.min(max, el.scrollLeft + e.deltaY));
-      if (next === el.scrollLeft) return;
-      e.preventDefault();
-      el.scrollLeft = next;
+      // Eased, so a wheel notch glides instead of jumping (lib/smoothWheel).
+      if (wheelScroll(el, e.deltaY)) e.preventDefault();
     };
     // A mouse drag scrolls the row and does not press the button it started
     // on; letting go mid-drag keeps it gliding and slowing to a stop.
@@ -293,6 +290,7 @@ export function OptionsScroller({ start, end, className = "" }: { start?: ReactN
     const onDown = (e: PointerEvent) => {
       if (e.pointerType !== "mouse" || e.button !== 0 || el.scrollWidth <= el.clientWidth) return;
       cancelAnimationFrame(glide);
+      stopWheelGlide(el);
       drag = { x: e.clientX, left: el.scrollLeft, moved: false, id: e.pointerId };
       samples = [{ t: e.timeStamp, x: e.clientX }];
     };

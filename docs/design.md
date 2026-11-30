@@ -297,6 +297,10 @@ Upkeep and Tracker open with one large figure (a ring with a number in it) above
 
 Scrolling the list down shrinks the figure and slides it left in 300ms; scrolling back to the top of the list brings it back. When the whole list fits once the figure has shrunk there is no top to scroll back to, so there an upward scroll or pull brings it back (returning by itself would make it grow and shrink in turns). Text inside a figure is left out when compact (it would be under 14px) and shown beside it at full size. A new widget with a figure above a list uses this component and does not draw its own.
 
+## Rows that scroll sideways
+
+A row wider than its card (tab groups, chip rows in a widget's header) scrolls sideways with an up or down wheel too. A wheel notch glides there over a few frames instead of jumping, and quick notches add up; trackpad steps are small and apply as they come (`lib/smoothWheel.ts`). In a tab row the open tab's underline sits as far below the name as the icon sits beside it, 6px.
+
 ## Save, cancel and reset
 
 Anything that saves, cancels or resets is drawn by `SaveCancelRow` (a whole row: reset or delete on the left, which asks first; cancel and save on the right) or by `SaveCancelButtons` (the cancel and save pair, for an edit inside a row). Both are in `components/ui/WidgetChrome.tsx`. Never draw these as bare icons, in a widget, a popover or the top bar.
