@@ -32,6 +32,7 @@ export type BankListBlock = {
   link?: string;
   meta?: string;
   limit?: number;          // default 8, clamped 1-25
+  empty?: string;          // shown when there is nothing to list ("Nobody is watching.")
 };
 
 export type BankPrimitive =
@@ -118,6 +119,8 @@ export function validateDef(def: unknown): string[] {
       if (!p || typeof p !== "object" || !PRIMITIVES.has((p as { component?: string }).component ?? "")) {
         errors.push(`layout[${i}]: unknown component "${(p as { component?: string })?.component}"`);
       }
+      const empty = (p as { empty?: unknown })?.empty;
+      if (empty !== undefined && (typeof empty !== "string" || !empty.trim() || empty.length > 80)) errors.push(`layout[${i}].empty must be a short line of text`);
     }
   }
   if (d.config) {

@@ -31,17 +31,13 @@
   },
   "layout": [
     {
-      "component": "label",
-      "value": "Playing now",
-      "muted": true
-    },
-    {
       "component": "list",
       "path": "$",
       "title": "$.NowPlayingItem.Name",
       "subtitle": "$.NowPlayingItem.SeriesName",
       "meta": "$.UserName",
-      "limit": 10
+      "limit": 10,
+      "empty": "Nobody is watching right now."
     }
   ]
 }

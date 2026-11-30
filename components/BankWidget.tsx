@@ -158,11 +158,14 @@ export default function BankWidget({
       }
       case "list": {
         const arr = resolveValue(p.path, data);
-        if (!Array.isArray(arr) || !arr.length) return null;
         const limit = Math.min(Math.max(p.limit ?? 8, 1), 25);
+        // Rows with no title are left out (a Jellyfin session with nothing playing).
+        const rows = (Array.isArray(arr) ? arr : []).filter(item => resolveText(p.title, item)).slice(0, limit);
+        // An empty list says so, instead of leaving only its heading.
+        if (!rows.length) return <p key={i} className={`text-sm opacity-70 ${c.text}`}>{p.empty ?? "Nothing right now."}</p>;
         return (
           <ul key={i} className="flex flex-col">
-            {arr.slice(0, limit).map((item, j) => {
+            {rows.map((item, j) => {
               const title = resolveText(p.title, item);
               if (!title) return null;
               const link = p.link ? resolveText(p.link, item) : "";

@@ -56,7 +56,7 @@ Strings starting with `$.` select from the fetched JSON: `$.hits[0].title`. A pi
 ## Primitives (`layout`)
 
 - `label`: `{ "component": "label", "value": "$.title", "size": "xs|sm|lg", "muted": true }`
-- `list`: `{ "component": "list", "path": "$.items", "title": "$.name", "subtitle": "...", "link": "...", "meta": "...", "limit": 8 }`
+- `list`: `{ "component": "list", "path": "$.items", "title": "$.name", "subtitle": "...", "link": "...", "meta": "...", "limit": 8 }`. Rows with no title are left out. With nothing left the list shows `empty` ("Nothing right now." when not given), so a widget never shows only its heading.
 - `stat-row`: `{ "component": "stat-row", "items": [{ "label": "Stars", "value": "$.stars | count" }] }`
 - `progress-bar`: `{ "component": "progress-bar", "value": "$.done", "max": "$.total" }`
 - `badge-list`: `{ "component": "badge-list", "path": "$.tags", "label": "$.name" }`
