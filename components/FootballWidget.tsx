@@ -103,7 +103,11 @@ function Featured({ c, m, tz }: { c: ColorClasses; m: Match; tz: string }) {
         {team(m.away)}
         <div className="absolute left-1/2 top-0 h-9 -translate-x-1/2 flex flex-col items-center justify-center text-center">
           <span className={`text-lg font-semibold tabular-nums leading-tight ${c.text}`}>
-            {scored ? <>{m.home.score} <span className="opacity-50">-</span> {m.away.score}</> : timeOf(m.date, tz)}
+            {scored ? <>{m.home.score} <span className="opacity-50">-</span> {m.away.score}</>
+              // Under way, but the source has no score for it yet: the
+              // kickoff time would read as if it had not started.
+              : live ? <span className="animate-pulse opacity-60" aria-label="Score coming">- <span className="opacity-50">-</span> -</span>
+              : timeOf(m.date, tz)}
           </span>
         </div>
       </div>
