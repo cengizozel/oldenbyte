@@ -1,7 +1,7 @@
 "use client";
 
 import { Minus, Plus } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
+import { useContext, createContext, useLayoutEffect, useRef } from "react";
 import { useT } from "@/lib/useT";
 
 import type { ReactNode,
@@ -107,21 +107,37 @@ export function Stepper({
 // Settings drawer layout: a titled section of rows, each row a label (with an
 // optional one-line hint under it) on the left and its control on the right,
 // separated by hairlines. Rows are at least 40px tall so they are easy targets.
+// The settings page (components/settings/SettingsPage.tsx) shows every section
+// as a card of rows at any width, as a phone does; the quick panel and a
+// widget's face keep the plain list. In a category of the same name, the
+// section's own title is left out: the page already says it.
+export const SettingsLook = createContext<{ cards: boolean; category?: string }>({ cards: false });
+
+// A setting's name as an address on the page, so search can jump to it.
+export const settingId = (label: string) => `set-${label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+
 export function SettingsSection({ title, children }: { title: string; children: ReactNode }) {
+  const look = useContext(SettingsLook);
+  const card = look.cards ? "rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] px-3.5" : "max-[599px]:rounded-2xl max-[599px]:border max-[599px]:border-[var(--surface-border)] max-[599px]:bg-[var(--surface)] max-[599px]:px-3.5";
+  const own = look.category === title;
   return (
-    <section className="flex flex-col">
+    <section id={settingId(title)} className="flex flex-col scroll-mt-4">
       {/* An overline, so a section title never reads like a row's hint. */}
       {/* On a phone-width screen the settings are a page: each section is a
           card of rows under a quiet label, as phone settings are. */}
-      <h3 className="text-sm font-semibold text-[var(--text-primary)] pt-6 pb-1.5 max-[599px]:font-normal max-[599px]:text-[var(--text-muted)] max-[599px]:px-1.5 max-[599px]:pt-5">{title}</h3>
-      <div className="flex flex-col divide-y divide-[var(--surface-border)] max-[599px]:rounded-2xl max-[599px]:border max-[599px]:border-[var(--surface-border)] max-[599px]:bg-[var(--surface)] max-[599px]:px-3.5">{children}</div>
+      {!own && (
+        <h3 className={look.cards
+          ? "text-sm text-[var(--text-muted)] px-1.5 pt-6 pb-1.5"
+          : "text-sm font-semibold text-[var(--text-primary)] pt-6 pb-1.5 max-[599px]:font-normal max-[599px]:text-[var(--text-muted)] max-[599px]:px-1.5 max-[599px]:pt-5"}>{title}</h3>
+      )}
+      <div className={`flex flex-col divide-y divide-[var(--surface-border)] ${own ? "mt-6" : ""} ${card}`}>{children}</div>
     </section>
   );
 }
 
 export function SettingsRow({ label, hint, children }: { label: ReactNode; hint?: ReactNode; children?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between gap-3 min-h-10 py-1.5">
+    <div id={typeof label === "string" ? settingId(label) : undefined} className="ob-setting flex items-center justify-between gap-3 min-h-10 py-1.5 scroll-mt-24">
       <div className="min-w-0 flex flex-col">
         <span className="text-sm text-[var(--text-primary)] truncate">{label}</span>
         {hint && <span className="text-sm text-[var(--text-muted)] leading-snug">{hint}</span>}

@@ -99,7 +99,7 @@ lib/
   settingKeys.ts        # isCacheKey: which setting keys are disposable caches
   ssrf.ts               # SSRF guard: safeFetch, fetchForUser, capped body reads
   storage.ts            # Client-side storage API wrapper
-  theme.ts              # Shared theme control: light, dark, grey (settings drawer, Shift+D hotkey)
+  theme.ts              # Shared theme control: light, dark, grey (settings, Shift+D hotkey)
   timezone.ts           # Timezone preference
   useScrollFade.ts      # Scroll-fade hook for widget scroll containers
   weather.ts            # WMO weather-code labels shared by widget/digest/chat

@@ -114,7 +114,10 @@ export default function Home() {
   useShell();
   const [settingsOnly, setSettingsOnly] = useState(false);
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("view") === "settings") setSettingsOnly(true);
+    // The phone app's Settings tab from before the settings page: go there.
+    if (new URLSearchParams(window.location.search).get("view") === "settings") { setSettingsOnly(true); window.location.replace("/settings"); return; }
+    // "Edit the layout" on the settings page brings the user here with #edit.
+    if (window.location.hash === "#edit") { history.replaceState(null, "", "/"); setEditing(true); }
     // "Edit the layout" was tapped in the Settings tab; the app passes it on.
     const onEdit = () => setEditing(true);
     window.addEventListener(SHELL_EDIT_EVENT, onEdit);

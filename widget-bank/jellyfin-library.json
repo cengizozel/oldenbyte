@@ -26,7 +26,7 @@
     "url": "{config.url}/Items/Counts",
     "cacheMinutes": 120,
     "headers": {
-      "X-Emby-Token": "{config.apiKey}"
+      "Authorization": "MediaBrowser Token=\"{config.apiKey}\""
     }
   },
   "layout": [

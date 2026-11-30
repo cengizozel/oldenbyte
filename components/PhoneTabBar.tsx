@@ -8,7 +8,8 @@ import { FOCUS_RING } from "@/components/ui/Field";
 // places the desktop reaches through small icons in the top bar, where a
 // thumb rests. The same icons as there. A place is a button when the page
 // gives a handler for it, and a link otherwise (the digest is a page of its
-// own, so from there Dashboard and Settings are links back).
+// own, so from there Dashboard and Settings are links; Settings is always
+// the settings page).
 export const PHONE_TAB_BAR = 60; // its height, without the phone's own bottom inset
 
 export default function PhoneTabBar({ active, onDashboard, onSettings }: {
@@ -38,7 +39,7 @@ export default function PhoneTabBar({ active, onDashboard, onSettings }: {
           <Settings size={22} />Settings
         </button>
       ) : (
-        <Link href="/#settings" className={item(active === "settings")}><Settings size={22} />Settings</Link>
+        <Link href="/settings" aria-current={active === "settings" ? "page" : undefined} className={item(active === "settings")}><Settings size={22} />Settings</Link>
       )}
     </nav>
   );

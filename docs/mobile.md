@@ -33,7 +33,7 @@ Under 600px the page takes the shape of a phone app. It is the same page and the
 - The top is the current dashboard's name as a title. Tapping it opens the top bar's fields (the two text fields and the clock) in a panel under it; tapping again closes it.
 - One dot per dashboard at the top right, the current one filled. Tapping the dots opens the dashboards list, with rows sized for a thumb: switch, rename, delete, new. Reordering by drag needs a mouse, so the grip is left out here.
 - Swiping left or right moves to the next or previous dashboard. The neighbour follows the finger; letting go past a quarter of the width, or after a quick flick, commits, anything less springs back. The swipe is not taken from things that scroll sideways themselves (tab groups, tables, sliders, text fields) or while the overview or layout editing is open (`SWIPE_BLOCK` and the handlers in `app/page.tsx`).
-- Settings is a full page with the bar still under it: sections become cards of rows, and a "This dashboard" section at the top holds "Edit the layout". While editing, the top right shows cancel and done in place of the dots. `/#settings` opens it from another page, which is how the Digest's bar gets there.
+- Settings is the settings page (`docs/settings.md`): a list of categories that open screens of their own, with the bar still under it. "Edit the layout" is at the top of the list. While editing, the top right shows cancel and done in place of the dots. `/#settings` opens it from another page, which is how the Digest's bar gets there.
 
 A window 600px or wider keeps the top bar as it was.
 
@@ -51,7 +51,7 @@ Under 600px the digest drops the newspaper masthead for the frame's shape: "Dige
 
 ### Inside the app
 
-The phone app draws what floats over the page with the phone's own controls, and shows the website under it (`lib/shell.ts`, and `src/app/shell` in the app's repository). So far that is the bar at the bottom: Apple's tab bar on an iPhone, Google's on Android, with one page of the website per tab: `/`, `/digest` and `/?view=settings` (the settings alone, no widgets).
+The phone app draws what floats over the page with the phone's own controls, and shows the website under it (`lib/shell.ts`, and `src/app/shell` in the app's repository). So far that is the bar at the bottom: Apple's tab bar on an iPhone, Google's on Android, with one page of the website per tab: `/`, `/digest` and `/settings` (the settings page).
 
 - The app sets `window.__obShell` to `"ios"` or `"android"` before the page loads and marks the document with `data-ob-shell`. The page then leaves its own bar out and the room for it (`--ob-bar` in `globals.css`).
 - Each tab is a page of its own, and a page that saves over a value another page changed is refused (`lib/storage.ts`). So a page tells the app when it saved something (`oldenbyte:changed`), and the app loads a tab that is behind again when it is next shown.

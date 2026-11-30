@@ -58,7 +58,7 @@ So on the leader the layer calls `preventDefault` (no page scroll) and focuses t
 The leader is ignored when:
 
 - the focused element is editable (input, textarea, select, contenteditable, or a `data-autofocus` typing surface), so Space types normally;
-- the settings drawer is open, or focus is inside another dialog;
+- the quick settings panel is open, or focus is inside another dialog;
 - Ctrl, Meta or Alt is held (browser and Vimium shortcuts are left alone), or the key repeats.
 
 Space on a focused button starts the leader rather than pressing the button; Enter still presses it.

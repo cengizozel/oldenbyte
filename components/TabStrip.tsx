@@ -483,7 +483,7 @@ export default function TabStrip({ order, activeId, instances, editing, hidden =
   const [cut, setCut] = useState({ left: false, right: false });
   useEffect(() => {
     const list = listRef.current;
-    if (!list || !editing) return;
+    if (!list) return;
     const measure = () => {
       const max = list.scrollWidth - list.clientWidth;
       const next = { left: list.scrollLeft > 1, right: list.scrollLeft < max - 1 };
@@ -494,7 +494,7 @@ export default function TabStrip({ order, activeId, instances, editing, hidden =
     const ro = new ResizeObserver(measure);
     ro.observe(list);
     return () => { list.removeEventListener("scroll", measure); ro.disconnect(); };
-  }, [editing, orderKey]);
+  }, [orderKey]);
   function page(dir: -1 | 1) {
     const list = listRef.current;
     if (!list) return;
@@ -533,12 +533,19 @@ export default function TabStrip({ order, activeId, instances, editing, hidden =
 
   return (
     <div className={`shrink-0 flex items-center gap-3 pl-5 pt-[18px] pb-3.5 pr-5 ${editing ? "cursor-grab" : ""} ${hidden ? "hidden" : ""} ${className}`}>
-      <div className="relative flex-1 min-w-0 flex items-center">
+      {/* The row fades out at a side where more tabs are cut off: the hint
+          that it scrolls, as phone tab bars give. Clipped below, so nothing a
+          browser draws for scrolling (a bar, a track) can show under it. */}
+      <div className="relative flex-1 min-w-0 flex items-center overflow-hidden pb-1 -mb-1">
       <div
         ref={listRef}
-        style={{ touchAction: editing ? "none" : undefined }}
+        style={{
+          touchAction: editing ? "none" : undefined,
+          maskImage: cut.left || cut.right ? `linear-gradient(to right, ${cut.left ? "transparent, #000 28px" : "#000"}, ${cut.right ? "#000 calc(100% - 28px), transparent" : "#000"})` : undefined,
+          WebkitMaskImage: cut.left || cut.right ? `linear-gradient(to right, ${cut.left ? "transparent, #000 28px" : "#000"}, ${cut.right ? "#000 calc(100% - 28px), transparent" : "#000"})` : undefined,
+        }}
         inert={showActions}
-        className={`relative flex items-center gap-3 min-w-0 pb-1 -mb-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${HEADER_SWAP.main} ${editing ? "cursor-grab" : "cursor-default"} ${
+        className={`relative flex items-center gap-3 min-w-0 pb-6 -mb-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${HEADER_SWAP.main} ${editing ? "cursor-grab" : "cursor-default"} ${
           showActions ? HEADER_SWAP.mainHidden : ""
         }`}
       >
@@ -583,7 +590,7 @@ export default function TabStrip({ order, activeId, instances, editing, hidden =
         <span
           ref={inkRef}
           aria-hidden
-          className={`absolute bottom-0 left-0 h-0.5 w-10 rounded-full bg-current pointer-events-none ${c.label} ${drag ? "opacity-0" : "opacity-100"} transition-opacity`}
+          className={`absolute bottom-5 left-0 h-0.5 w-10 rounded-full bg-current pointer-events-none ${c.label} ${drag ? "opacity-0" : "opacity-100"} transition-opacity`}
         />
       </div>
       {glow && (

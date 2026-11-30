@@ -243,7 +243,7 @@ the palette `label` color at 50% opacity.
   the collection last, so nothing has to be scrolled past to reach a
   setting. A face replaces the whole card: in a tab group the tab row
   hides while a member's face is open, so grouped and single settings
-  look the same. In the settings drawer, section titles are 14px semibold at full strength, above
+  look the same. In the quick settings panel, section titles are 14px semibold at full strength, above
   regular-weight row labels and their lighter hints. Copy inside a face is `SettingsNote`, errors `SettingsError`.
   Every face has reset: it puts the fields back to the widget's defaults
   (the draft only; save applies it), after a "Back to defaults?" step that
@@ -327,7 +327,7 @@ card's colors (`FaceWindow` in `components/ui/FlipCard.tsx`), and closes by
 its own row, Escape or a click outside. Faces over a card go through
 `OverlayFace`, never a hand-made absolute layer.
 
-The settings drawer is built from `SettingsSection` and `SettingsRow`
+The quick settings panel and the settings page (`docs/settings.md`) are built from `SettingsSection` and `SettingsRow`
 (`components/ui/Field.tsx`): a muted `text-sm` section title, then rows at
 least 40px tall separated by hairlines, each with its label in the primary
 color, an optional one-line hint under it in the muted color, and its control

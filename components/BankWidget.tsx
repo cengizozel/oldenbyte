@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Puzzle, RefreshCw } from "lucide-react";
 import { colorMap, type Widget } from "@/lib/widgets";
 import * as storage from "@/lib/storage";
-import {
+import { fillPlaceholders,
   effectiveLayout, resolveText, resolveValue, secretKeys,
   type BankPrimitive, type BankWidgetDef,
 } from "@/lib/widgetBank";
@@ -76,6 +76,11 @@ export default function BankWidget({
   const [secretsSet, setSecretsSet] = useState<string[]>([]);
   const [secretDraft, setSecretDraft] = useState<Record<string, string | null>>({});
   const [needsSetup, setNeedsSetup] = useState(false);
+  // The settings face says what is missing only after a try to save it; on
+  // opening it is a form to fill, not a list of what was done wrong.
+  const [tried, setTried] = useState(false);
+  // An error from something done while the face is open (a save, a refresh).
+  const [faceError, setFaceError] = useState("");
   const { ref, onScroll, topFade, bottomFade } = useScrollFade<HTMLDivElement>([data]);
 
   const fetchData = useCallback(async (cfg: BankConfig, force = false) => {
@@ -259,13 +264,21 @@ export default function BankWidget({
     }
   }
 
+  // The settings the widget cannot work without: the address and keys.
+  const missing = (cfg: BankConfig, typing: Record<string, string | null> = {}) =>
+    (def.config ?? []).filter(f => {
+      if (f.type === "url") return !String(cfg[f.key] ?? "").trim();
+      if (f.type === "secret") return typing[f.key] === null || (!secretsSet.includes(f.key) && !String(typing[f.key] ?? "").trim());
+      return false;
+    }).map(f => f.key);
+  const missingNow = missing(draft, secretDraft);
   const layout = effectiveLayout(def);
   const hasContent = data != null;
 
   const front = (
     <>
       <WidgetHeader
-        onSettings={() => { setDraft(config); setSecretDraft({}); setSettingsOpen(true); }}
+        onSettings={() => { setDraft(config); setSecretDraft({}); setTried(false); setFaceError(""); setSettingsOpen(true); }}
         c={c}
         icon={Puzzle}
         title={widget.title}
@@ -274,7 +287,7 @@ export default function BankWidget({
         <div ref={ref} onScroll={onScroll} className="absolute inset-0 overflow-y-auto pr-3 flex flex-col gap-3">
           {loading && !hasContent ? (
             <LoadingState c={c} />
-          ) : needsSetup ? (
+          ) : needsSetup || (!hasContent && missing(config).length > 0) ? (
             <EmptyState c={c}>connect it in the settings</EmptyState>
           ) : error && !hasContent ? (
             <p className="text-red-400 text-sm">{error}</p>
@@ -294,6 +307,9 @@ export default function BankWidget({
       c={c}
       onReset={() => setDraft({})}
       onSave={async () => {
+        setTried(true);
+        setFaceError("");
+        if (missingNow.length) return; // each missing field says so under itself
         setConfig(draft);
         await storage.setItem(storageKey, JSON.stringify(draft));
         if (Object.keys(secretDraft).length) {
@@ -305,8 +321,8 @@ export default function BankWidget({
             });
             const body = await res.json().catch(() => ({}));
             if (res.ok && Array.isArray(body.set)) setSecretsSet(body.set);
-            else { setError("Could not save the key."); return; }
-          } catch { setError("Could not save the key."); return; }
+            else { setFaceError("Could not save the key."); return; }
+          } catch { setFaceError("Could not save the key."); return; }
           setSecretDraft({});
         }
         setSettingsOpen(false);
@@ -315,7 +331,7 @@ export default function BankWidget({
       onCancel={() => { setDraft(config); setSecretDraft({}); setSettingsOpen(false); }}
     >
       {(def.config ?? []).map(f => (
-        <SettingsField key={f.key} c={c} label={f.label} hint={f.hint}>
+        <SettingsField key={f.key} c={c} label={f.label} hint={tried && missingNow.includes(f.key) ? <span className="text-red-600 dark:text-red-400 opacity-100">Needed to connect.</span> : f.hint}>
           {f.type === "select" ? (
             <SettingsSelect
               value={String(draft[f.key] ?? "")}
@@ -351,14 +367,20 @@ export default function BankWidget({
       {(def.config ?? []).length === 0 && <SettingsNote c={c}>This widget has no settings of its own.</SettingsNote>}
       <SettingsNote c={c}>
         {def.description}
-        <span className="block mt-1 break-all">source: {def.fetch.url.split("?")[0]}</span>
+        {/* Where it reads from, once that is known: a placeholder means nothing to the reader. */}
+        {(() => {
+          const filled = Object.fromEntries(Object.entries(draft).map(([k, v]) => [k, String(v ?? "").trim().replace(/\/+$/, "")]));
+          const shown = fillPlaceholders(def.fetch.url.split("?")[0], filled, "", false);
+          return /^https?:\/\/[^/]+/.test(shown) ? <span className="block mt-1 break-all">Reads from {shown}</span> : null;
+        })()}
         {secretKeys(def).length > 0 && <span className="block mt-1">Keys are kept on the server and sent only to that address. They are not part of a backup.</span>}
       </SettingsNote>
-      <SmallButton c={c} onClick={() => fetchData(config, true)} disabled={loading} className="self-start">
+      <SmallButton c={c} onClick={() => fetchData(config, true)} disabled={loading || missing(config).length > 0} className="self-start">
         <RefreshCw size={12} className={loading ? "animate-spin" : ""} />
         Refresh now
       </SmallButton>
-      {error && <SettingsError>{error}</SettingsError>}
+      {/* Only what went wrong while the face was open: a refresh or a save. */}
+      {faceError ? <SettingsError>{faceError}</SettingsError> : tried && error && !missingNow.length ? <SettingsError>{error}</SettingsError> : null}
     </SettingsFace>
   );
 

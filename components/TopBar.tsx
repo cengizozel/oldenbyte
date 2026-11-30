@@ -1,27 +1,21 @@
 "use client";
 
 import { useState, useEffect, useRef, type RefObject } from "react";
-import { Check, Loader, X, LayoutGrid, Newspaper, Settings, ChevronDown, ChevronRight, Plus, Pencil, Search, LogOut, GripVertical } from "lucide-react";
+import { Check, X, LayoutGrid, Newspaper, Settings, ChevronDown, ChevronRight, Plus, Pencil, GripVertical } from "lucide-react";
+import Link from "next/link";
 import * as storage from "@/lib/storage";
-import { LOCALES } from "@/lib/i18n";
-import { setLocale, useLocale } from "@/lib/useT";
-import { applyGlow, applyTheme, currentTheme, readGlow, readTheme, setGlowClass, setThemeClasses, DEFAULT_GLOW, GLOW_EVENT, THEME_EVENT, THEMES, type GlowPrefs, type Theme } from "@/lib/theme";
-import { layoutKey, instancesKey, PRELOAD_KEY, PRELOAD_EVENT, type DashboardsState } from "@/lib/dashboards";
-import { isDemoMode, enterDemoMode, exitDemoMode } from "@/lib/demo";
-import { effectiveTimezone, timezoneOptions, zonedDate, setTimezone, setActiveTimezone, TZ_AUTO } from "@/lib/timezone";
-import Toggle from "@/components/ui/Toggle";
-import { KeyboardSettings } from "@/components/KeyboardLayer";
-import { PhoneSettings, usePhone } from "@/components/MobileNav";
+import { DemoRow, GlowRow, ThemeRow } from "@/components/settings/sections";
+import { useAppearance } from "@/components/settings/state";
+import { layoutKey, instancesKey, type DashboardsState } from "@/lib/dashboards";
+import { effectiveTimezone, zonedDate, setActiveTimezone } from "@/lib/timezone";
+import { usePhone } from "@/components/MobileNav";
 import PhoneTabBar from "@/components/PhoneTabBar";
 import PhoneSheet from "@/components/ui/PhoneSheet";
 import { SHELL_ASK_EVENT, tellShell } from "@/lib/shell";
 import { useShellTitle } from "@/lib/useShell";
-import { DataSettings } from "@/components/DataSettings";
-import { DevicesSettings } from "@/components/DevicesSettings";
-import { CustomWidgetsSettings } from "@/components/CustomWidgetsSettings";
 import { NEW_DASHBOARD_EVENT, OPEN_SETTINGS_EVENT } from "@/lib/keyboard";
-import { FOCUS_RING, HIT_AREA, SettingsRow, SettingsSection } from "@/components/ui/Field";
-import { SaveCancelRow } from "@/components/ui/WidgetChrome";
+import { FOCUS_RING, HIT_AREA, SettingsSection } from "@/components/ui/Field";
+import { SaveCancelButtons, SaveCancelRow } from "@/components/ui/WidgetChrome";
 import { colorMap } from "@/lib/widgets";
 
 // ── EditableField ─────────────────────────────────────────────────────────
@@ -482,323 +476,17 @@ function DateDisplay({ timezone }: { timezone: string }) {
   );
 }
 
-// ── TimezoneSelect ───────────────────────────────────────────────────────────
+// ── QuickPanel ────────────────────────────────────────────────────────────
+// The gear's panel (docs/settings.md): only what is flipped and seen at once,
+// and the way to every other setting on the settings page.
 
-// A searchable timezone picker: type to filter, scroll a height-capped list.
-// Replaces the native 400-option <select>. The zone list is built on the client
-// only (Node and the browser ship different ICU databases, which would mismatch
-// during hydration).
-function TimezoneSelect({ value, onChange }: { value: string; onChange: (tz: string) => void }) {
-  const [zones, setZones] = useState<string[]>([]);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => { setZones(timezoneOptions()); }, []);
-  useEffect(() => {
-    if (!open) return;
-    const onDown = (e: MouseEvent) => { if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false); };
-    document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
-  }, [open]);
-
-  const q = query.trim().toLowerCase();
-  const filtered = q ? zones.filter(z => z.toLowerCase().includes(q)) : zones;
-  const autoMatches = !q || "automatic".includes(q);
-
-  function pick(tz: string) { onChange(tz); setOpen(false); setQuery(""); }
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        onClick={() => { setOpen(o => !o); setQuery(""); }}
-        className="flex items-center gap-1 max-w-[11rem] text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
-        title="Change timezone"
-      >
-        <span className="truncate">{value || "Automatic"}</span>
-        <ChevronDown size={12} className="shrink-0" />
-      </button>
-      {open && (
-        <div className="absolute right-0 top-full mt-1 z-50 w-52 bg-[var(--surface)] border border-[var(--surface-border)] rounded-xl shadow-lg p-1">
-          <div className="flex items-center gap-1.5 px-2 py-1 mb-1 border-b border-[var(--surface-border)]">
-            <Search size={12} className="text-[var(--text-muted)] shrink-0" />
-            <input
-              autoFocus
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              onKeyDown={e => {
-                if (e.key === "Escape") { setOpen(false); return; }
-                if (e.key === "Enter") {
-                  if (filtered.length) pick(filtered[0]);
-                  else if (autoMatches) pick(TZ_AUTO);
-                }
-              }}
-              placeholder="Search zones"
-              className="w-full bg-transparent text-sm outline-none text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)]"
-            />
-          </div>
-          {/* Plain block flow, not flex: a capped flex column would shrink the
-              rows (flex-shrink) and `truncate`'s overflow:hidden would then clip
-              the squished text into thin slices. */}
-          <div className="max-h-56 overflow-y-auto">
-            {autoMatches && (
-              <button
-                onClick={() => pick(TZ_AUTO)}
-                className={`block w-full text-left text-sm leading-normal px-2 py-2 rounded-lg text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10 ${value === "" ? "bg-black/5 dark:bg-white/10 font-medium" : ""}`}
-              >
-                Automatic
-              </button>
-            )}
-            {filtered.map(z => (
-              <button
-                key={z}
-                onClick={() => pick(z)}
-                className={`block w-full text-left text-sm leading-normal px-2 py-2 rounded-lg truncate text-[var(--text-primary)] hover:bg-black/5 dark:hover:bg-white/10 ${z === value ? "bg-black/5 dark:bg-white/10 font-medium" : ""}`}
-              >
-                {z}
-              </button>
-            ))}
-            {!autoMatches && filtered.length === 0 && (
-              <p className="text-sm text-[var(--text-muted)] px-2 py-2">no matches</p>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── AccountSection ─────────────────────────────────────────────────────────
-
-type Me = { id: string; username: string; role: string; mustChangePassword: boolean; local?: boolean; device?: boolean };
-
-// Lives inside the settings drawer. Fetches the current session user when the
-// drawer opens and offers logout + an inline password-change disclosure.
-function AccountSection({ open }: { open: boolean }) {
-  const [me, setMe] = useState<Me | null>(null);
-  const [pwOpen, setPwOpen] = useState(false);
-  const [current, setCurrent] = useState("");
-  const [next, setNext] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-  const [done, setDone] = useState(false);
-
-  // Refetch each time the drawer opens so the panel reflects the live session.
-  useEffect(() => {
-    if (!open) return;
-    let alive = true;
-    fetch("/api/me")
-      .then(res => (res.ok ? res.json() : null))
-      .then(data => { if (alive) setMe(data); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [open]);
-
-  async function logout() {
-    await fetch("/api/auth", { method: "DELETE" });
-    window.location.href = "/login";
-  }
-
-  async function changePassword() {
-    setError("");
-    setDone(false);
-    if (!current || !next) { setError("Both fields are required."); return; }
-    setSaving(true);
-    try {
-      const res = await fetch("/api/account/password", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ currentPassword: current, newPassword: next }),
-      });
-      if (!res.ok) {
-        const body = await res.json().catch(() => null);
-        setError(body?.error || "Could not change password.");
-        return;
-      }
-      setDone(true);
-      setCurrent("");
-      setNext("");
-      setMe(m => (m ? { ...m, mustChangePassword: false } : m));
-    } catch {
-      setError("Could not change password.");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  if (!me) return null;
-
-  // Inside the phone app the dashboard is shown in the app's own web view.
-  // Signing out belongs to the app there (it holds the sign-in and would only
-  // sign this view back in), so the row opens the app's settings instead.
-  const phoneApp = typeof window !== "undefined" ? (window as unknown as { ReactNativeWebView?: { postMessage: (m: string) => void } }).ReactNativeWebView : undefined;
-
-  // The phone app with its data on the phone: nobody to sign in, and no
-  // server behind it. The app's own settings hold what there is to change
-  // (how the app is used, the user's other devices).
-  if (me.device) {
-    return (
-      <SettingsSection title="This device">
-        <SettingsRow label="Kept on this device" hint="Your dashboards and what is in them stay here, with no account and no server.">
-          {phoneApp && (
-            <button
-              onClick={() => phoneApp.postMessage(JSON.stringify({ type: "oldenbyte:app-settings" }))}
-              title="How you use oldenbyte, your other devices and more, in the app"
-              className={`flex items-center gap-1.5 min-h-7 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors ${FOCUS_RING}`}
-            >
-              <Settings size={14} />
-              App settings
-            </button>
-          )}
-        </SettingsRow>
-      </SettingsSection>
-    );
-  }
-
-  // The desktop app: no account to sign out of and no password to know.
-  if (me.local) {
-    return (
-      <SettingsSection title="This computer">
-        <SettingsRow label="Kept on this computer" hint="The desktop app runs this dashboard here and signs you in by itself." />
-        <a
-          href="/admin"
-          className={`flex items-center justify-between gap-3 min-h-10 py-1.5 text-sm text-[var(--text-primary)] hover:text-[var(--text-secondary)] transition-colors ${FOCUS_RING}`}
-        >
-          <span>Server settings</span>
-          <ChevronRight size={14} className="text-[var(--text-muted)]" />
-        </a>
-      </SettingsSection>
-    );
-  }
-
-  return (
-    <SettingsSection title="Account">
-      <SettingsRow label={<span title={me.username}>{me.username}</span>} hint={me.role === "admin" ? "Administrator" : "Member"}>
-        {phoneApp ? (
-          <button
-            onClick={() => phoneApp.postMessage(JSON.stringify({ type: "oldenbyte:app-settings" }))}
-            title="Sign out, change server and more, in the app"
-            className={`flex items-center gap-1.5 min-h-7 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors ${FOCUS_RING}`}
-          >
-            <Settings size={14} />
-            App settings
-          </button>
-        ) : (
-          <button
-            onClick={logout}
-            title="Log out"
-            className={`flex items-center gap-1.5 min-h-7 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors ${FOCUS_RING}`}
-          >
-            <LogOut size={14} />
-            Log out
-          </button>
-        )}
-      </SettingsRow>
-
-      {me.role === "admin" && (
-        <a
-          href="/admin"
-          className={`flex items-center justify-between gap-3 min-h-10 py-1.5 text-sm text-[var(--text-primary)] hover:text-[var(--text-secondary)] transition-colors ${FOCUS_RING}`}
-        >
-          <span>Admin panel</span>
-          <ChevronRight size={14} className="text-[var(--text-muted)]" />
-        </a>
-      )}
-
-      {me.mustChangePassword && (
-        <p className="text-sm text-amber-600 dark:text-amber-400 bg-amber-500/10 rounded-lg px-2.5 py-2 my-2 leading-relaxed">
-          You are using a temporary password. Please change it below.
-        </p>
-      )}
-
-      <div className="flex flex-col py-1.5">
-        <button
-          onClick={() => { setPwOpen(o => !o); setError(""); setDone(false); }}
-          aria-expanded={pwOpen}
-          className={`flex items-center justify-between gap-3 min-h-7 text-sm text-[var(--text-primary)] ${FOCUS_RING}`}
-        >
-          <span>Change password</span>
-          <ChevronDown size={14} className={`text-[var(--text-muted)] transition-transform ${pwOpen ? "rotate-180" : ""}`} />
-        </button>
-
-        {pwOpen && (
-          <div className="flex flex-col gap-2">
-            <input
-              type="password"
-              autoComplete="current-password"
-              value={current}
-              onChange={e => setCurrent(e.target.value)}
-              placeholder="Current password"
-              className="w-full text-sm border border-[var(--surface-border)] rounded-xl px-3 py-2 outline-none focus:border-[var(--surface-border-focus)] text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] bg-[var(--surface)]"
-            />
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={next}
-              onChange={e => setNext(e.target.value)}
-              onKeyDown={e => e.key === "Enter" && changePassword()}
-              placeholder="New password"
-              className="w-full text-sm border border-[var(--surface-border)] rounded-xl px-3 py-2 outline-none focus:border-[var(--surface-border-focus)] text-[var(--text-primary)] placeholder:text-[var(--text-placeholder)] bg-[var(--surface)]"
-            />
-
-            {error && <p className="text-red-400 text-sm">{error}</p>}
-            {done && <p className="text-sm text-[var(--text-secondary)]">Password changed.</p>}
-
-            <button
-              onClick={changePassword}
-              disabled={saving}
-              className="self-end flex items-center gap-1 text-sm text-[var(--text-secondary)] hover:text-[var(--text-primary)] disabled:opacity-40 transition-colors"
-            >
-              {saving ? <Loader size={14} className="animate-spin" /> : <Check size={14} />}
-              Save
-            </button>
-          </div>
-        )}
-      </div>
-    </SettingsSection>
-  );
-}
-
-// ── SettingsPanel ──────────────────────────────────────────────────────────
-
-function SettingsPanel({
-  open,
-  onClose,
-  theme,
-  onTheme,
-  glow,
-  onGlow,
-  demo,
-  onToggleDemo,
-  timezone,
-  onChangeTimezone,
-  preload,
-  onTogglePreload,
-  returnFocusRef,
-  phone = false,
-  onEditLayout,
-}: {
+function QuickPanel({ open, onClose, returnFocusRef, onEditLayout }: {
   open: boolean;
   onClose: () => void;
-  // On a phone the settings are a page of their own under the bottom bar,
-  // not a drawer, and layout editing is reached from here.
-  phone?: boolean;
-  onEditLayout?: () => void;
-  // Gets focus back when the drawer closes (the settings button).
+  // Gets focus back when the panel closes (the settings button).
   returnFocusRef?: RefObject<HTMLElement | null>;
-  theme: Theme;
-  onTheme: (t: Theme) => void;
-  glow: GlowPrefs;
-  onGlow: (g: GlowPrefs) => void;
-  demo: boolean;
-  onToggleDemo: () => void;
-  timezone: string;
-  onChangeTimezone: (tz: string) => void;
-  preload: boolean;
-  onTogglePreload: () => void;
+  onEditLayout?: () => void;
 }) {
-  const locale = useLocale();
-  const nativeTitle = useShellTitle(); // inside the phone app the title is the app's
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) { if (e.key === "Escape") onClose(); }
@@ -806,7 +494,7 @@ function SettingsPanel({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
-  // Focus moves into the drawer when it opens and back to the settings button
+  // Focus moves into the panel when it opens and back to the settings button
   // when it closes (not on first mount, when it starts closed).
   const panelRef = useRef<HTMLDivElement>(null);
   const wasOpen = useRef(false);
@@ -816,6 +504,7 @@ function SettingsPanel({
     wasOpen.current = open;
   }, [open, returnFocusRef]);
 
+  const link = `flex items-center justify-between gap-3 min-h-11 py-1.5 text-sm text-left text-[var(--text-primary)] hover:text-[var(--text-secondary)] transition-colors ${FOCUS_RING}`;
   return (
     <>
       <div
@@ -828,120 +517,46 @@ function SettingsPanel({
         ref={panelRef}
         role="dialog"
         aria-modal="true"
-        aria-label="Settings"
+        aria-label="Quick settings"
         aria-hidden={!open}
         inert={!open}
         tabIndex={-1}
-        className={`fixed top-0 right-0 h-full z-50 flex flex-col outline-none duration-300 ease-in-out ${phone ? "w-full bg-[var(--page-bg)] pb-[calc(var(--ob-bar)+env(safe-area-inset-bottom,0px))]" : "w-80 max-w-full bg-[var(--surface)] border-l border-[var(--surface-border)] shadow-2xl"} ${open ? "translate-x-0 visible transition-transform" : "translate-x-full invisible transition-[transform,visibility]"}`}
+        className={`fixed top-0 right-0 h-full z-50 flex flex-col outline-none duration-300 ease-in-out w-80 max-w-full bg-[var(--surface)] border-l border-[var(--surface-border)] shadow-2xl ${open ? "translate-x-0 visible transition-transform" : "translate-x-full invisible transition-[transform,visibility]"}`}
       >
-        <div hidden={phone && nativeTitle} className={`${phone ? "ob-own-title " : ""}flex items-center justify-between ${phone ? "px-4 pt-3 pb-1" : "px-5 pt-5 pb-4 border-b border-[var(--surface-border)]"}`}>
-          <span className={phone ? "text-2xl font-semibold text-[var(--text-primary)]" : "text-base font-medium text-[var(--text-primary)]"}>Settings</span>
-          <button hidden={phone} onClick={onClose} aria-label="Close settings" title="Close" className={`text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors ${HIT_AREA} ${FOCUS_RING}`}>
+        <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[var(--surface-border)]">
+          <span className="text-base font-medium text-[var(--text-primary)]">Quick settings</span>
+          <button onClick={onClose} aria-label="Close quick settings" title="Close" className={`text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors ${HIT_AREA} ${FOCUS_RING}`}>
             <X size={16} />
           </button>
         </div>
 
         <div className="flex-1 overflow-y-auto px-5 pb-4 flex flex-col">
-          {phone && onEditLayout && (
-            <SettingsSection title="This dashboard">
-              <button
-                type="button"
-                onClick={() => { onClose(); onEditLayout(); }}
-                className={`flex items-center justify-between gap-3 min-h-11 py-1.5 text-sm text-left text-[var(--text-primary)] ${FOCUS_RING}`}
-              >
+          <SettingsSection title="Appearance">
+            <ThemeRow />
+            <GlowRow />
+          </SettingsSection>
+          <SettingsSection title="This dashboard">
+            {onEditLayout && (
+              <button type="button" onClick={() => { onClose(); onEditLayout(); }} className={link}>
                 <span className="flex flex-col">
                   Edit the layout
                   <span className="text-[var(--text-muted)] leading-snug">Add, remove, arrange and resize widgets.</span>
                 </span>
                 <ChevronRight size={16} className="shrink-0 text-[var(--text-muted)]" />
               </button>
-            </SettingsSection>
-          )}
-          <AccountSection open={open} />
-
-          <SettingsSection title="Appearance">
-            {/* Shown once a second language exists (lib/i18n.ts, LOCALES). */}
-            {Object.keys(LOCALES).length > 1 && (
-              <SettingsRow label="Language">
-                <select
-                  aria-label="Language"
-                  value={locale}
-                  onChange={e => setLocale(e.target.value)}
-                  className="h-7 text-sm border rounded-lg px-2 outline-none bg-[var(--surface)] text-[var(--text-primary)] border-[var(--surface-border)]"
-                >
-                  {Object.entries(LOCALES).map(([code, l]) => <option key={code} value={code}>{l.label}</option>)}
-                </select>
-              </SettingsRow>
             )}
-            <SettingsRow label="Theme" hint="Shift+D switches">
-              <div role="radiogroup" aria-label="Theme" className="flex rounded-lg bg-black/5 dark:bg-white/10 p-0.5">
-                {THEMES.map(t => (
-                  <button
-                    key={t.id}
-                    role="radio"
-                    aria-checked={theme === t.id}
-                    onClick={() => onTheme(t.id)}
-                    className={`h-7 px-2.5 rounded-md text-sm transition-colors ${FOCUS_RING} ${
-                      theme === t.id
-                        ? "bg-[var(--surface)] text-[var(--text-primary)] shadow-sm"
-                        : "text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
-                    }`}
-                  >
-                    {t.label}
-                  </button>
-                ))}
-              </div>
-            </SettingsRow>
-            <SettingsRow label="Glow" hint={`Halo around the cards in the ${THEMES.find(t => t.id === theme)?.label.toLowerCase() ?? theme} theme`}>
-              <Toggle
-                checked={glow[theme]}
-                onChange={() => onGlow({ ...glow, [theme]: !glow[theme] })}
-                label="Glow"
-                title={glow[theme] ? "Turn the glow off for this theme" : "Turn the glow on for this theme"}
-              />
-            </SettingsRow>
+            <DemoRow />
           </SettingsSection>
-
-          <SettingsSection title="Dashboards">
-            <SettingsRow label="Preload dashboards" hint="Load every dashboard at startup so switching is instant.">
-              <Toggle
-                checked={preload}
-                onChange={onTogglePreload}
-                label="Preload dashboards"
-                title={preload ? "Load dashboards on first visit" : "Load every dashboard at startup"}
-              />
-            </SettingsRow>
-            <SettingsRow label="Demo mode" hint="Sample dashboards. Nothing you change is saved.">
-              <Toggle checked={demo} onChange={onToggleDemo} label="Demo mode" title={demo ? "Exit demo mode" : "Enter demo mode"} />
-            </SettingsRow>
-          </SettingsSection>
-
-          <KeyboardSettings />
-          <PhoneSettings />
-
-          <SettingsSection title="Time">
-            <SettingsRow label="Timezone">
-              <TimezoneSelect value={timezone} onChange={onChangeTimezone} />
-            </SettingsRow>
-          </SettingsSection>
-
-          <CustomWidgetsSettings />
-          <DevicesSettings />
-          <DataSettings />
         </div>
 
         <div className="shrink-0 px-5 py-3 border-t border-[var(--surface-border)]">
-          <p className="text-sm text-[var(--text-muted)]">
-            oldenbyte © 2026{" "}
-            <a
-              href="https://github.com/cengizozel/oldenbyte"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline underline-offset-2 hover:text-[var(--text-secondary)]"
-            >
-              Cengiz Ozel
-            </a>
-          </p>
+          <Link href="/settings" className={link}>
+            <span className="flex flex-col">
+              All settings
+              <span className="text-[var(--text-muted)] leading-snug">Dashboards, keyboard, widgets, devices, your data, account</span>
+            </span>
+            <ChevronRight size={16} className="shrink-0 text-[var(--text-muted)]" />
+          </Link>
         </div>
       </div>
     </>
@@ -1252,8 +867,8 @@ export default function TopBar({
   dashboards?: DashboardsState | null;
   onDashboardsChange?: (next: DashboardsState) => void;
 }) {
-  const [theme, setTheme] = useState<Theme>("light");
-  const [glow, setGlow] = useState<GlowPrefs>(DEFAULT_GLOW);
+  // The saved theme and glow, put on the page (components/settings/state.ts).
+  useAppearance();
   const [settingsOpen, setSettingsOpen] = useState(false);
   // The keyboard's Settings key (Space s by default).
   useEffect(() => {
@@ -1261,9 +876,7 @@ export default function TopBar({
     window.addEventListener(OPEN_SETTINGS_EVENT, onOpen);
     return () => window.removeEventListener(OPEN_SETTINGS_EVENT, onOpen);
   }, []);
-  const [demo, setDemo] = useState(false);
   const [timezone, setTz] = useState("");
-  const [preload, setPreload] = useState(false);
   const settingsButtonRef = useRef<HTMLButtonElement>(null);
   // The phone frame (docs/mobile.md): the dashboard's name as the title, the
   // three top bar fields folded away under it, a bar at the bottom.
@@ -1296,79 +909,29 @@ export default function TopBar({
     window.addEventListener(SHELL_ASK_EVENT, on);
     return () => window.removeEventListener(SHELL_ASK_EVENT, on);
   }, []);
-  // "/#settings": how the digest page's bottom bar opens the settings here.
+  // The old address of the settings, from bookmarks and older pages.
   useEffect(() => {
-    if (window.location.hash !== "#settings") return;
-    setSettingsOpen(true);
-    history.replaceState(null, "", window.location.pathname);
+    if (window.location.hash === "#settings") window.location.replace("/settings");
   }, []);
 
-  useEffect(() => {
-    storage.getItem(PRELOAD_KEY).then(v => setPreload(v === "1"));
-  }, []);
 
-  function togglePreload() {
-    const next = !preload;
-    setPreload(next);
-    storage.setItem(PRELOAD_KEY, next ? "1" : "0");
-    window.dispatchEvent(new CustomEvent(PRELOAD_EVENT, { detail: next }));
-  }
 
-  // Demo state comes from sessionStorage, so it can only be read client-side.
-  useEffect(() => {
-    setDemo(isDemoMode());
-  }, []);
+
 
   useEffect(() => {
     storage.getItem("timezone").then(v => { setActiveTimezone(v ?? ""); setTz(v ?? ""); });
   }, []);
 
-  // Resolve the initial theme (DB wins, else whatever the FOUC script set) and
-  // keep DB ↔ localStorage ↔ DOM consistent.
-  useEffect(() => {
-    Promise.all([storage.getItem("theme"), storage.getItem("glow")]).then(([saved, glowRaw]) => {
-      const start = saved ? readTheme(saved) : currentTheme();
-      const prefs = readGlow(glowRaw);
-      setTheme(start);
-      setGlow(prefs);
-      setGlowClass(prefs);
-      setThemeClasses(start);
-      if (!isDemoMode()) {
-        try { localStorage.setItem("theme", start); localStorage.setItem("glow", JSON.stringify(prefs)); } catch {}
-      }
-    });
-  }, []);
-
-  // Theme can be toggled from here or the global Shift+D hotkey; sync the switch
-  // UI from the shared `themechange` event.
-  useEffect(() => {
-    const onChange = (e: Event) => setTheme(readTheme((e as CustomEvent).detail));
-    const onGlow = (e: Event) => setGlow(readGlow((e as CustomEvent).detail));
-    window.addEventListener(THEME_EVENT, onChange);
-    window.addEventListener(GLOW_EVENT, onGlow);
-    return () => { window.removeEventListener(THEME_EVENT, onChange); window.removeEventListener(GLOW_EVENT, onGlow); };
-  }, []);
-
   const settingsPanel = (
-    <SettingsPanel
-      open={settingsOpen || settingsOnly}
+    <QuickPanel
+      open={settingsOpen && !phone}
       onClose={() => setSettingsOpen(false)}
-      theme={theme}
-      onTheme={applyTheme}
-      glow={glow}
-      onGlow={applyGlow}
-      demo={demo}
-      onToggleDemo={() => (demo ? exitDemoMode() : enterDemoMode())}
-      timezone={timezone}
-      onChangeTimezone={tz => { setTz(tz); setTimezone(tz); }}
-      preload={preload}
-      onTogglePreload={togglePreload}
       returnFocusRef={settingsButtonRef}
-      phone={phone || settingsOnly}
-      onEditLayout={settingsOnly ? () => tellShell({ type: "oldenbyte:edit-layout" }) : onToggleEdit}
+      onEditLayout={onToggleEdit}
     />
   );
-  if (settingsOnly) return settingsPanel;
+  // The phone app's Settings tab asks for the old address of the settings.
+  if (settingsOnly) return null;
 
   if (phone) {
     const activeName = dashboards?.list.find(d => d.id === dashboards.activeId)?.name ?? "oldenbyte";
@@ -1389,16 +952,8 @@ export default function TopBar({
             <ChevronDown size={16} className={`shrink-0 text-[var(--text-muted)] transition-transform ${fieldsOpen ? "rotate-180" : ""}`} />
           </button>
           {editing ? (
-            <div className="flex items-center gap-2 shrink-0">
-              {onCancelEdit && (
-                <button type="button" onClick={onCancelEdit} title="Cancel layout changes" aria-label="Cancel layout changes" className={`w-9 h-9 flex items-center justify-center rounded-lg bg-black/5 dark:bg-white/10 text-[var(--text-secondary)] ${FOCUS_RING}`}>
-                  <X size={18} />
-                </button>
-              )}
-              <button type="button" onClick={onToggleEdit} title="Done editing" aria-label="Done editing" className={`w-9 h-9 flex items-center justify-center rounded-lg bg-black/10 dark:bg-white/15 text-[var(--text-primary)] ${FOCUS_RING}`}>
-                <Check size={18} />
-              </button>
-            </div>
+            // The same cancel and save pair as every settings face.
+            <SaveCancelButtons c={colorMap.neutral} onCancel={onCancelEdit ?? (() => onToggleEdit?.())} onSave={() => onToggleEdit?.()} className="[&>button]:w-9 [&>button]:h-9" />
           ) : dashboards && onDashboardsChange ? (
             <DashboardSwitcher dashboards={dashboards} onChange={onDashboardsChange} variant="dots" />
           ) : null}
@@ -1414,7 +969,7 @@ export default function TopBar({
             <div className="flex justify-center"><DateDisplay timezone={timezone} /></div>
           </div>
         )}
-        {!editing && <PhoneTabBar active={settingsOpen ? "settings" : "dashboard"} onDashboard={() => setSettingsOpen(false)} onSettings={() => setSettingsOpen(true)} />}
+        {!editing && <PhoneTabBar active="dashboard" />}
         {settingsPanel}
       </>
     );
@@ -1438,21 +993,18 @@ export default function TopBar({
           {dashboards && onDashboardsChange && (
             <DashboardSwitcher dashboards={dashboards} onChange={onDashboardsChange} />
           )}
-          {editing && onCancelEdit && (
-            <button
-              onClick={onCancelEdit}
-              className="transition-opacity text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-[5px] -m-[5px] rounded-md"
-              title="Cancel layout changes"
-            >
-              <X size={16} />
-            </button>
-          )}
+          {/* While the layout is edited, the way out is the same cancel and
+              save pair as every settings face, in place of the icons. */}
+          {editing ? (
+            <SaveCancelButtons c={colorMap.neutral} onCancel={onCancelEdit ?? (() => onToggleEdit?.())} onSave={() => onToggleEdit?.()} />
+          ) : (
+          <>
           <button
             onClick={onToggleEdit}
             className="transition-opacity text-[var(--text-secondary)] hover:text-[var(--text-primary)] p-[5px] -m-[5px] rounded-md"
-            title={editing ? "Done editing" : "Edit layout"}
+            title="Edit layout"
           >
-            {editing ? <Check size={16} /> : <LayoutGrid size={16} />}
+            <LayoutGrid size={16} />
           </button>
           {/* A full navigation: in demo mode it lands on the digest page out of
               demo (lib/demo.ts), since the digest reads real data. */}
@@ -1474,6 +1026,8 @@ export default function TopBar({
           >
             <Settings size={16} />
           </button>
+          </>
+          )}
         </div>
       </div>
       <div className="flex justify-end items-center min-w-0 group/right">
