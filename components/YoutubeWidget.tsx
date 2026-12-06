@@ -70,6 +70,10 @@ export default function YoutubeWidget({
   // everything first.
   const [addons, setAddons] = useState<ListedAddon[]>([]);
   useEffect(() => { loadAddons().then(setAddons); }, []);
+  // Which feed videos the archive has. Declared before `shown` below, which
+  // reads them when only archived videos are shown.
+  const [archived, setArchived]         = useState<Set<string>>(new Set());
+  const [archivedLoaded, setArchivedLoaded] = useState(false);
   // The archive in use: its add-on and the user's values, when videos are set
   // to open there.
   const live = activeArchive(config.archive, addons);
@@ -118,10 +122,6 @@ export default function YoutubeWidget({
   // (or be cached under) a newer channel list.
   const fetchAbort                      = useRef<AbortController | null>(null);
 
-  // The archive: which feed videos it has, and the settings
-  // face's connection test.
-  const [archived, setArchived]         = useState<Set<string>>(new Set());
-  const [archivedLoaded, setArchivedLoaded] = useState(false);
   // Set by the refresh button so the next archive check skips the server's
   // short "not archived" memory.
   const forceTaRef                      = useRef(false);
