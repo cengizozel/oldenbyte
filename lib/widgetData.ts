@@ -397,13 +397,20 @@ async function readHf(userId: string, id: string, title: string): Promise<string
 }
 
 async function readBookmarks(userId: string, id: string, title: string): Promise<string> {
-  type BM = { url: string; name?: string };
+  // Section headers are entries with kind "section"; the links after one
+  // belong to it (components/BookmarksWidget.tsx).
+  type BM = { url: string; name?: string; kind?: string };
   const config = await readJSON<{ bookmarks: BM[] }>(userId, `bookmarks-config-${id}`);
-  if (!config?.bookmarks?.length) return "The bookmarks widget has no links yet.";
   const domainOf = (u: string) => { try { return new URL(u).hostname.replace(/^www\./, ""); } catch { return u; } };
-  return `## ${title} (Bookmarks, saved links)\n` + formatItems(config.bookmarks
-    .filter(b => b.url)
-    .map(b => ({ title: (b.name || "").trim() || domainOf(b.url), link: b.url })));
+  let section = "";
+  const items: { title: string; link: string; meta?: string }[] = [];
+  for (const b of config?.bookmarks ?? []) {
+    if (b.kind === "section") { section = (b.name || "").trim(); continue; }
+    if (!b.url) continue;
+    items.push({ title: (b.name || "").trim() || domainOf(b.url), link: b.url, ...(section ? { meta: section } : {}) });
+  }
+  if (!items.length) return "The bookmarks widget has no links yet.";
+  return `## ${title} (Bookmarks, saved links)\n` + formatItems(items);
 }
 
 // The game in progress, with the engine's view of the live position (stored by

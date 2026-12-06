@@ -1,8 +1,8 @@
 "use client";
 
 import { useT } from "@/lib/useT";
-import { useEffect, useRef, useState } from "react";
-import { Bookmark, Plus, Minus, X, GripVertical, LayoutGrid, Grid2x2, LayoutList, AlignJustify, Eye, EyeOff } from "lucide-react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { Bookmark, Plus, Minus, X, GripVertical, LayoutGrid, Grid2x2, LayoutList, AlignJustify, Eye, EyeOff, FolderPlus } from "lucide-react";
 import { colorMap, type Widget, type ColorClasses } from "@/lib/widgets";
 import * as storage from "@/lib/storage";
 import { tagColor } from "@/lib/colors";
@@ -18,7 +18,24 @@ import { WidgetHeader, EmptyState, ScrollFades, SmallButton, SettingsFace, Setti
 // bookmarked site (no third party), matching the project's self-hosted bent.
 
 type View = "icon" | "grid" | "row" | "name";
-type Bookmark = { id: string; url: string; name: string; icon?: string; hidden?: boolean };
+// A section header is an entry in the same ordered list (`kind: "section"`,
+// no url): the links after it, up to the next header, belong to it. Moving a
+// link into a section is just dragging it below that header, and readers that
+// predate sections (the extension appends links) keep working.
+type Bookmark = { id: string; url: string; name: string; icon?: string; hidden?: boolean; kind?: "section" };
+const isSection = (b: Bookmark) => b.kind === "section";
+
+type Group = { id: string; name: string; items: Bookmark[] };
+// The shown links, grouped under their headers. Links before the first header
+// form an untitled group; a section with nothing shown is left out.
+function groupShown(list: Bookmark[]): Group[] {
+  const groups: Group[] = [{ id: "top", name: "", items: [] }];
+  for (const b of list) {
+    if (isSection(b)) groups.push({ id: b.id, name: b.name.trim(), items: [] });
+    else if (!b.hidden) groups[groups.length - 1].items.push(b);
+  }
+  return groups.filter(g => g.items.length > 0);
+}
 type Config = { bookmarks: Bookmark[]; view: View; iconSize?: number };
 
 // Icon-view tile size, adjustable from the header (clamped, stepped).
@@ -127,6 +144,11 @@ function Favicon({ bm, size }: { bm: Bookmark; size: number }) {
   );
 }
 
+// A section's name over its links: quiet, at the label level.
+function SectionName({ c, name, className = "", style }: { c: ColorClasses; name: string; className?: string; style?: CSSProperties }) {
+  return <h3 style={style} className={`text-sm font-medium truncate ${c.label} opacity-70 ${className}`}>{name}</h3>;
+}
+
 // Header view-mode picker: three quiet toggles.
 function ViewToggle({ c, view, onChange }: { c: ColorClasses; view: View; onChange: (v: View) => void }) {
   const opts: { value: View; icon: typeof LayoutGrid; title: string }[] = [
@@ -186,34 +208,65 @@ export default function BookmarksWidget({
   const listRef = useRef<HTMLDivElement | null>(null);
   const rowRefs = useRef<(HTMLDivElement | null)[]>([]);
 
+  // Rows differ in height (a section row is one band, a link row has its
+  // fields), so the preview works from each row's own height.
+  const ROW_GAP = 6; // gap-1.5
+  const rowH = (i: number) => {
+    const el = rowRefs.current[i];
+    // A section row has extra space above it (mt-2), which moves with it.
+    return el ? el.offsetHeight + ROW_GAP + (parseFloat(getComputedStyle(el).marginTop) || 0) : 0;
+  };
+
   function shiftFor(i: number): number {
     if (dragIdx === null || overIdx === null || dragIdx === overIdx) return 0;
-    const h = (rowRefs.current[dragIdx]?.offsetHeight ?? 0) + 8; // gap-2
-    if (i === dragIdx) return (overIdx - dragIdx) * h;
-    if (dragIdx < overIdx && i > dragIdx && i <= overIdx) return -h;
-    if (dragIdx > overIdx && i >= overIdx && i < dragIdx) return h;
+    if (i === dragIdx) {
+      let d = 0;
+      if (overIdx > dragIdx) for (let j = dragIdx + 1; j <= overIdx; j++) d += rowH(j);
+      else for (let j = overIdx; j < dragIdx; j++) d -= rowH(j);
+      return d;
+    }
+    if (dragIdx < overIdx && i > dragIdx && i <= overIdx) return -rowH(dragIdx);
+    if (dragIdx > overIdx && i >= overIdx && i < dragIdx) return rowH(dragIdx);
     return 0;
   }
 
+  // The slot is how many of the other rows have their middle above the
+  // pointer, measured on the untransformed layout (offsetTop ignores the
+  // preview's transforms), so the target never jitters as rows move away.
   function slotFromPointer(clientY: number): number | null {
     const list = listRef.current;
-    const h = dragIdx !== null ? (rowRefs.current[dragIdx]?.offsetHeight ?? 0) + 8 : 0;
-    if (!list || !h) return null;
+    if (!list || dragIdx === null) return null;
     const y = clientY - list.getBoundingClientRect().top;
-    return Math.max(0, Math.min(draft.length - 1, Math.floor(y / h)));
+    let slot = 0;
+    for (let j = 0; j < draft.length; j++) {
+      if (j === dragIdx) continue;
+      const el = rowRefs.current[j];
+      if (el && el.offsetTop + el.offsetHeight / 2 < y) slot++;
+    }
+    return slot;
   }
 
   const { ref, onScroll, topFade, bottomFade } = useScrollFade<HTMLDivElement>([bookmarks, view]);
 
   // Hidden bookmarks stay saved and editable but never display.
-  const shown = bookmarks.filter(b => !b.hidden);
+  const links = bookmarks.filter(b => !isSection(b));
+  const groups = groupShown(bookmarks);
+  const shown = groups.flatMap(g => g.items);
+  // With sections, every section's tiles sit on the same columns (auto-fill
+  // keeps the empty tracks, the track set is centered), so they line up from
+  // one section to the next and a name lines up with its first tile. Without
+  // sections the single list spreads evenly as before.
+  const sectioned = groups.some(g => g.name);
+  const tileGrid = (w: number): CSSProperties => sectioned
+    ? { gridTemplateColumns: `repeat(auto-fill, ${w}px)`, justifyContent: "center" }
+    : { gridTemplateColumns: `repeat(auto-fit, ${w}px)`, justifyContent: "space-evenly" };
 
   useEffect(() => {
     storage.getItem(configKey).then(raw => {
       if (raw) {
         try {
           const cfg = JSON.parse(raw) as Partial<Config>;
-          const list = (cfg.bookmarks ?? []).map(b => ({ ...b, id: b.id || newId() }));
+          const list = (cfg.bookmarks ?? []).map(b => ({ ...b, id: b.id || newId(), name: b.name ?? "", url: b.url ?? "" }));
           setBookmarks(list);
           setDraft(list);
           if (cfg.view === "icon" || cfg.view === "grid" || cfg.view === "row" || cfg.view === "name") setView(cfg.view);
@@ -259,10 +312,17 @@ export default function BookmarksWidget({
     setUrlInput("");
   }
 
+  // A new section goes on top; links are moved into it by dragging them below it.
+  function addSection() {
+    setDraft(d => [{ id: newId(), kind: "section", url: "", name: "" }, ...d]);
+  }
+
   function handleSave() {
     const clean = draft
-      .map(b => ({ ...b, url: normalizeUrl(b.url), name: b.name.trim(), icon: b.icon?.trim() || undefined }))
-      .filter(b => b.url);
+      .map(b => isSection(b)
+        ? { id: b.id, kind: "section" as const, url: "", name: b.name.trim() || "Section" }
+        : { ...b, url: normalizeUrl(b.url), name: b.name.trim(), icon: b.icon?.trim() || undefined })
+      .filter(b => isSection(b) || b.url);
     setBookmarks(clean);
     persist(clean, view, iconSize);
     setSettingsOpen(false);
@@ -278,7 +338,7 @@ export default function BookmarksWidget({
         title={widget.title}
         right={
           <>
-            {(view === "icon" || view === "grid") && bookmarks.length > 0 && (
+            {(view === "icon" || view === "grid") && links.length > 0 && (
               <div className="flex items-center gap-3">
                 <button
                   onClick={() => changeIconSize(-ICON_STEP)}
@@ -300,12 +360,12 @@ export default function BookmarksWidget({
                 </button>
               </div>
             )}
-            {bookmarks.length > 0 && <ViewToggle c={c} view={view} onChange={changeView} />}
+            {links.length > 0 && <ViewToggle c={c} view={view} onChange={changeView} />}
           </>
         }
       />
 
-      {!loaded ? null : bookmarks.length === 0 ? (
+      {!loaded ? null : links.length === 0 ? (
         <EmptyState c={c} action={t("empty.bookmarks")} />
       ) : shown.length === 0 ? (
         <EmptyState c={c}>all bookmarks hidden</EmptyState>
@@ -314,82 +374,93 @@ export default function BookmarksWidget({
           {/* Icon views pad both sides so the grid sits centered; the right
               padding alone (scrollbar clearance) reads as off-center. */}
           <div ref={ref} onScroll={onScroll} className={`absolute inset-0 overflow-y-auto ${view === "icon" || view === "grid" ? "px-3" : "pr-3"}`}>
-            {view === "icon" && (
-              <div className="grid gap-2 -mt-1" style={{ gridTemplateColumns: `repeat(auto-fit, ${iconSize + 12}px)`, justifyContent: "space-evenly" }}>
-                {shown.map(bm => (
-                  <a
-                    key={bm.id}
-                    href={bm.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={displayName(bm)}
-                    className={`flex items-center justify-center p-1 rounded-lg ${FOCUS_RING}`}
-                  >
-                    <Favicon bm={bm} size={iconSize} />
-                  </a>
-                ))}
-              </div>
-            )}
+            {/* One block per section: its name, then its links in the chosen
+                view. Without any sections this is the plain list as before. */}
+            <div className="flex flex-col gap-3">
+            {groups.map(g => (
+              <section key={g.id} aria-label={g.name || undefined} className="flex flex-col gap-1">
+                {g.name && view !== "icon" && view !== "grid" && <SectionName c={c} name={g.name} className="px-2" />}
+              {view === "icon" && (
+                <div className={`grid gap-2 ${sectioned ? "" : "-mt-1"}`} style={tileGrid(iconSize + 12)}>
+                  {g.name && <SectionName c={c} name={g.name} className="px-1" style={{ gridColumn: "1 / -1" }} />}
+                  {g.items.map(bm => (
+                    <a
+                      key={bm.id}
+                      href={bm.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={displayName(bm)}
+                      className={`flex items-center justify-center p-1 rounded-lg ${FOCUS_RING}`}
+                    >
+                      <Favicon bm={bm} size={iconSize} />
+                    </a>
+                  ))}
+                </div>
+              )}
 
-            {view === "grid" && (
-              // Fixed-width tiles, wide enough for a name: a column is added
-              // only when a whole tile fits, and the spare room is spread
-              // evenly, the edges included, so columns sit centered and
-              // widening the card never narrows a tile or cuts its name.
-              // auto-fit drops the empty columns of a single short row, so one
-              // bookmark sits centered and two spread evenly.
-              <div className="grid gap-2 -mt-1.5" style={{ gridTemplateColumns: `repeat(auto-fit, ${Math.max(iconSize + 24, 88)}px)`, justifyContent: "space-evenly" }}>
-                {shown.map(bm => (
-                  <a
-                    key={bm.id}
-                    href={bm.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={`${displayName(bm)} · ${bm.url}`}
-                    className={`flex flex-col items-center gap-1 px-1 py-1.5 rounded-lg ${FOCUS_RING}`}
-                  >
-                    <Favicon bm={bm} size={iconSize} />
-                    <span className={`w-full text-center truncate text-sm leading-tight ${c.text}`}>{displayName(bm)}</span>
-                  </a>
-                ))}
-              </div>
-            )}
+              {view === "grid" && (
+                // Fixed-width tiles, wide enough for a name: a column is added
+                // only when a whole tile fits, and the spare room is spread
+                // evenly, the edges included, so columns sit centered and
+                // widening the card never narrows a tile or cuts its name.
+                // auto-fit drops the empty columns of a single short row, so one
+                // bookmark sits centered and two spread evenly.
+                <div className={`grid gap-2 ${sectioned ? "" : "-mt-1.5"}`} style={tileGrid(Math.max(iconSize + 24, 88))}>
+                  {g.name && <SectionName c={c} name={g.name} className="px-1" style={{ gridColumn: "1 / -1" }} />}
+                  {g.items.map(bm => (
+                    <a
+                      key={bm.id}
+                      href={bm.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`${displayName(bm)} · ${bm.url}`}
+                      className={`flex flex-col items-center gap-1 px-1 py-1.5 rounded-lg ${FOCUS_RING}`}
+                    >
+                      <Favicon bm={bm} size={iconSize} />
+                      <span className={`w-full text-center truncate text-sm leading-tight ${c.text}`}>{displayName(bm)}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
 
-            {view === "row" && (
-              <div className="flex flex-col gap-0.5">
-                {shown.map(bm => (
-                  <a
-                    key={bm.id}
-                    href={bm.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={`${displayName(bm)} · ${bm.url}`}
-                    className="group/bm flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
-                  >
-                    <Favicon bm={bm} size={22} />
-                    <span className={`flex-1 min-w-0 truncate text-sm font-medium ${c.text}`}>{displayName(bm)}</span>
-                  </a>
-                ))}
-              </div>
-            )}
+              {view === "row" && (
+                <div className="flex flex-col gap-0.5">
+                  {g.items.map(bm => (
+                    <a
+                      key={bm.id}
+                      href={bm.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`${displayName(bm)} · ${bm.url}`}
+                      className="group/bm flex items-center gap-2.5 px-2 py-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                    >
+                      <Favicon bm={bm} size={22} />
+                      <span className={`flex-1 min-w-0 truncate text-sm font-medium ${c.text}`}>{displayName(bm)}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
 
-            {view === "name" && (
-              <div className="flex flex-col">
-                {shown.map(bm => (
-                  <a
-                    key={bm.id}
-                    href={bm.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    title={`${displayName(bm)} · ${bm.url}`}
-                    className={`flex items-center gap-2 px-2 py-1 rounded-lg text-sm font-medium hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${c.text}`}
-                  >
-                    <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: tagColor(domainOf(bm.url) || bm.url).dot }} />
-                    <span className="truncate">{displayName(bm)}</span>
-                  </a>
-                ))}
-              </div>
-            )}
+              {view === "name" && (
+                <div className="flex flex-col">
+                  {g.items.map(bm => (
+                    <a
+                      key={bm.id}
+                      href={bm.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={`${displayName(bm)} · ${bm.url}`}
+                      className={`flex items-center gap-2 px-2 py-1 rounded-lg text-sm font-medium hover:bg-black/5 dark:hover:bg-white/10 transition-colors ${c.text}`}
+                    >
+                      <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: tagColor(domainOf(bm.url) || bm.url).dot }} />
+                      <span className="truncate">{displayName(bm)}</span>
+                    </a>
+                  ))}
+                </div>
+              )}
+              </section>
+            ))}
+            </div>
           </div>
           <ScrollFades c={c} top={topFade} bottom={bottomFade} />
         </div>
@@ -401,11 +472,15 @@ export default function BookmarksWidget({
   const back = (
     <SettingsFace c={c} onReset={() => setDraft([])} onSave={handleSave} onCancel={() => { setDraft(bookmarks); setUrlInput(""); setSettingsOpen(false); }}>
       <SettingsAddRow c={c} value={urlInput} onChange={setUrlInput} onAdd={addDraft} placeholder="Paste a link, e.g. github.com" />
+      <div>
+        <SmallButton c={c} onClick={addSection}><FolderPlus size={14} /> Add section</SmallButton>
+      </div>
 
       {draft.length > 0 && (
         <div
           ref={listRef}
-          className="flex flex-col gap-1.5"
+          // relative: the rows' offsetTop is then measured from this list.
+          className="relative flex flex-col gap-1.5"
           onDragOver={e => {
             if (dragIdx === null) return;
             e.preventDefault();
@@ -418,7 +493,45 @@ export default function BookmarksWidget({
             setOverIdx(null);
           }}
         >
-          {draft.map((bm, i) => (
+          {draft.map((bm, i) => isSection(bm) ? (
+            <SettingsListRow
+              key={bm.id}
+              rowRef={el => { rowRefs.current[i] = el; }}
+              style={{ transform: shiftFor(i) ? `translateY(${shiftFor(i)}px)` : undefined }}
+              className={`transition-[transform,opacity] duration-150 ${dragIdx === i ? "opacity-40" : ""} ${i > 0 ? "mt-2" : ""}`}
+              leading={
+                <span
+                  draggable
+                  onDragStart={() => setDragIdx(i)}
+                  onDragEnd={() => { setDragIdx(null); setOverIdx(null); }}
+                  title="Drag to reorder"
+                  className={`shrink-0 cursor-grab active:cursor-grabbing ${c.label} opacity-40 hover:opacity-70`}
+                >
+                  <GripVertical size={14} />
+                </span>
+              }
+              title={
+                <input
+                  value={bm.name}
+                  onChange={e => setDraft(d => d.map(x => x.id === bm.id ? { ...x, name: e.target.value } : x))}
+                  placeholder="Section name"
+                  aria-label="Section name"
+                  autoFocus={!bm.name}
+                  className={`${LIST_TITLE_INPUT} ${c.text}`}
+                />
+              }
+              actions={
+                <button
+                  onClick={() => setDraft(d => d.filter(x => x.id !== bm.id))}
+                  className={`${ROW_ACTION} ${c.label}`}
+                  title="Remove the section (its links stay, in the section above)"
+                  aria-label="Remove section"
+                >
+                  <X size={14} />
+                </button>
+              }
+            />
+          ) : (
             <SettingsListRow
               key={bm.id}
               rowRef={el => { rowRefs.current[i] = el; }}
@@ -491,7 +604,7 @@ export default function BookmarksWidget({
         </div>
       )}
 
-      {draft.length > 1 && <SettingsNote c={c}>Drag the handle to reorder.</SettingsNote>}
+      {draft.length > 1 && <SettingsNote c={c}>Drag the handle to reorder. Links below a section&apos;s name belong to it, up to the next section.</SettingsNote>}
       {draft.length === 0 && (
         <SettingsNote c={c}>
           Add the sites you visit most. Each shows its favicon, with a tidy colored tile when one is not available. To override it, set an emoji or an image URL in a bookmark&apos;s icon field.
