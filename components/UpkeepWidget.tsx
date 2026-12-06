@@ -578,24 +578,26 @@ export default function UpkeepWidget({
                 <>
                   {/* Score over time */}
                   <div className="shrink-0">
-                    <div className="flex items-center justify-between mb-1">
-                      {scrub ? (
-                        <span className={`text-sm tabular-nums whitespace-nowrap ${c.text}`}>{whenLabel(scrub.t)} · <span className="font-medium">{scrub.pct}</span><span className="opacity-70"> / 100</span></span>
-                      ) : (
-                        <span className={`text-sm ${c.label} opacity-70`}>score over time</span>
-                      )}
-                      {/* The range chips step aside while the reading is shown, so it never wraps. */}
-                      {!scrub && <div className="flex gap-1">
+                    {/* The row keeps its normal contents in place while the reading
+                        is shown (only hidden), so its height and the chart under it
+                        never move. The reading sits on top of the row. */}
+                    <div className="relative flex items-center justify-between mb-1">
+                      <span className={`text-sm ${c.label} opacity-70 ${scrub ? "invisible" : ""}`}>score over time</span>
+                      <div className={`flex gap-1 ${scrub ? "invisible" : ""}`} aria-hidden={scrub ? true : undefined}>
                         {RANGES.map(r => (
                           <button
                             key={r.key}
                             onClick={() => setRange(r.key)}
+                            tabIndex={scrub ? -1 : undefined}
                             className={`text-sm px-1.5 py-0.5 rounded-md ${FOCUS_RING} ${range === r.key ? `bg-black/10 dark:bg-white/15 ${c.text}` : `opacity-70 hover:opacity-100 ${c.label}`}`}
                           >
                             {r.label}
                           </button>
                         ))}
-                      </div>}
+                      </div>
+                      {scrub && (
+                        <span className={`absolute inset-0 flex items-center text-sm tabular-nums whitespace-nowrap overflow-hidden ${c.text}`}><span className="truncate">{whenLabel(scrub.t)} · <span className="font-medium">{scrub.pct}</span><span className="opacity-70"> / 100</span></span></span>
+                      )}
                     </div>
                     <svg data-no-swipe viewBox="0 0 240 72" className="w-full touch-none cursor-crosshair" preserveAspectRatio="none" onPointerMove={onScrub} onPointerDown={onScrub} onPointerLeave={() => setScrub(null)}>
                       <line x1={2} y1={8} x2={238} y2={8} className="stroke-black/[0.06] dark:stroke-white/[0.07]" strokeWidth={1} strokeDasharray="2 3" />
