@@ -8,7 +8,8 @@ Displays top posts from one or more subreddits with per-subreddit time period an
 |---|---|
 | `reddit-widget-{id}` | JSON: `{ subreddits: SubEntry[]; images?: boolean }` |
 | `reddit-widget-{id}-v3-{YYYY-MM-DD}-{sub:period:limit,...}` | Daily cache of the combined post list |
-| `reddit-api` | JSON `{ clientId, clientSecret }` of a Reddit script app, one per account, shared by every Reddit widget (optional) |
+| `reddit-redlib` | Address of a Redlib server to read Reddit through, one per account, shared by every Reddit widget (optional) |
+| `reddit-api` | JSON `{ clientId, clientSecret }` of a Reddit script app (optional, no longer offered in the settings card; still honored when set) |
 
 `SubEntry` is `{ name: string; limit: number; period: "day" | "week" | "month" | "year" | "all" }`. New subreddits default to 5 posts per `week`. `images` turns on list thumbnails.
 
@@ -16,10 +17,11 @@ The cache key encodes the date and the full configuration, so any change to subr
 
 ## Feed Fetching
 
-Posts come from `GET /api/reddit?subreddit=…&period=…&limit=…`. The server has two ways to Reddit, best first:
+Posts come from `GET /api/reddit?subreddit=…&period=…&limit=…`. The server has these ways to Reddit, best first:
 
-1. **The official API**, when the account has saved a Reddit app's client ID and secret in the settings card (setting `reddit-api`, shared by every Reddit widget). Create a "script" app at reddit.com/prefs/apps; the dashboard uses app-only OAuth (`client_credentials`, no Reddit login) against `https://oauth.reddit.com/r/{name}/top.json?t={period}&limit={limit}&raw_json=1`, which allows 100 requests a minute and includes vote counts. Tokens last a day and are cached per client ID. The **Test** button (`POST /api/reddit`) fetches a token with the typed credentials and reports whether Reddit accepted them.
-2. **The public RSS feed** otherwise, and as the fallback when an API call fails for any reason other than a rate limit:
+1. **A Redlib server**, when the account has saved its address in the settings card (Source, setting `reddit-redlib`). [Redlib](https://github.com/redlib-org/redlib) is a self-hosted Reddit front end that keeps its own sign-in to Reddit, with a far larger allowance than anonymous clients get. It must run with `REDLIB_ENABLE_RSS=on`. The server reads `{redlib}/r/{name}/top.rss?t={period}&limit={limit}` (the `.rss?sort=top` form ignores the sort) through its own short queue, and maps Redlib's own addresses back to Reddit's (`/r/...` to reddit.com, `/img/...` to i.redd.it, `/preview/pre/...` to preview.redd.it), so links and images work wherever the dashboard is opened. If Redlib fails, the server falls back to the ways below. The **Test** button (`POST /api/reddit` with `{ redlib }`) reads one post from r/popular. Upstream Redlib images stopped working against Reddit in October 2026 (redlib-org/redlib issue 609); a maintained fork such as `ghcr.io/nachtalb/redlib` works.
+2. **The official API**, when the account has saved a Reddit app's client ID and secret in the settings card (setting `reddit-api`, shared by every Reddit widget). Create a "script" app at reddit.com/prefs/apps; the dashboard uses app-only OAuth (`client_credentials`, no Reddit login) against `https://oauth.reddit.com/r/{name}/top.json?t={period}&limit={limit}&raw_json=1`, which allows 100 requests a minute and includes vote counts. Tokens last a day and are cached per client ID. The **Test** button (`POST /api/reddit`) fetches a token with the typed credentials and reports whether Reddit accepted them.
+3. **The public RSS feed** otherwise, and as the fallback when an API call fails for any reason other than a rate limit:
 
 ```
 https://www.reddit.com/r/{name}/top.rss?t={period}&limit={limit}
@@ -29,7 +31,7 @@ Reddit rate-limits logged-out clients hard (about one request a minute per IP as
 
 The widget fires one request per subreddit at once, feeds with nothing shown yet going first. Each subreddit paints as it arrives instead of the whole widget waiting for the slowest one. The combined list is sorted newest first by publish date. While loading, or when a feed failed, a counter in the header shows how many subreddits have loaded; tap it for the per-feed breakdown. The refresh button refetches with `refresh=1`.
 
-RSS carries no vote counts, so scores are only shown when the API is configured.
+RSS carries no vote counts, so scores are only shown when the API is configured; Redlib's feeds carry none either.
 
 ## Post Detail View
 

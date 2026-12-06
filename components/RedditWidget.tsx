@@ -14,7 +14,7 @@ import { SettingsInput, FOCUS_RING, Stepper } from "@/components/ui/Field";
 import Toggle from "@/components/ui/Toggle";
 import { WidgetHeader, Chip, SmallButton, RefreshButton, ScrollFades, LoadingState, EmptyState, ErrorState, FilterChip, DetailHead, SettingsFace, SettingsField, SettingsListRow, SettingsListControl, SettingsError, ROW_ACTION, SettingsAddRow, SettingsGroup, Popover } from "@/components/ui/WidgetChrome";
 import { useFeedFilter } from "@/lib/useFeedFilter";
-import { REDDIT_API_KEY, parseRedditApi, type RedditApiConfig } from "@/lib/reddit";
+import { REDDIT_REDLIB_KEY, parseRedlib } from "@/lib/reddit";
 import { isDemoMode } from "@/lib/demo";
 import { useFirstSeen } from "@/lib/useFirstSeen";
 import { redditCacheKey } from "@/lib/cacheKeys";
@@ -103,35 +103,33 @@ export default function RedditWidget({
   }, [settingsOpen]);
   const [draft, setDraft]               = useState<RedditConfig>(DEFAULT);
   const [subInput, setSubInput]         = useState("");
-  // Optional Reddit app credentials, one setting shared by every Reddit widget
+  // Optional Redlib address, one setting shared by every Reddit widget
   // (lib/reddit.ts). Loaded when the settings face opens, saved with Save.
-  const blankApi: RedditApiConfig = { clientId: "", clientSecret: "" };
-  const [api, setApi]                   = useState<RedditApiConfig>(blankApi);
-  const [apiSaved, setApiSaved]         = useState<RedditApiConfig | null>(null);
-  const [apiStatus, setApiStatus]       = useState<{ ok: boolean; msg: string }>({ ok: true, msg: "" });
+  const [redlib, setRedlib]             = useState("");
+  const [redlibSaved, setRedlibSaved]   = useState<string | null>(null);
+  const [redlibStatus, setRedlibStatus] = useState<{ ok: boolean; msg: string }>({ ok: true, msg: "" });
   useEffect(() => {
     if (!settingsOpen) return;
-    storage.getItem(REDDIT_API_KEY).then(raw => {
-      const saved = parseRedditApi(raw);
-      setApiSaved(saved);
-      setApi(saved ?? blankApi);
-      setApiStatus({ ok: true, msg: "" });
+    storage.getItem(REDDIT_REDLIB_KEY).then(raw => {
+      const saved = parseRedlib(raw);
+      setRedlibSaved(saved);
+      setRedlib(saved ?? "");
+      setRedlibStatus({ ok: true, msg: "" });
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settingsOpen]);
 
-  async function testApi() {
-    setApiStatus({ ok: true, msg: "testing..." });
+  async function testRedlib() {
+    setRedlibStatus({ ok: true, msg: "Testing..." });
     try {
       const res = await fetch("/api/reddit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ clientId: api.clientId.trim(), clientSecret: api.clientSecret.trim() }),
+        body: JSON.stringify({ redlib: redlib.trim() }),
       });
       const body = await res.json().catch(() => ({}));
-      setApiStatus(res.ok ? { ok: true, msg: "Reddit accepted the app." } : { ok: false, msg: body.error || `Test failed (${res.status})` });
+      setRedlibStatus(res.ok ? { ok: true, msg: "Redlib works." } : { ok: false, msg: body.error || `Test failed (${res.status})` });
     } catch {
-      setApiStatus({ ok: false, msg: "Could not reach the dashboard server." });
+      setRedlibStatus({ ok: false, msg: "Could not reach the dashboard server." });
     }
   }
   const [selected, setSelected]         = useState<Post | null>(null);
@@ -314,11 +312,13 @@ export default function RedditWidget({
     // Flip back right away; the front paints feeds as they arrive.
     setConfig(draft);
     await storage.setItem(storageKey, JSON.stringify(draft));
-    const creds = parseRedditApi(JSON.stringify(api));
-    if (JSON.stringify(creds) !== JSON.stringify(apiSaved)) {
-      if (creds) await storage.setItem(REDDIT_API_KEY, JSON.stringify(creds));
-      else await storage.removeItem(REDDIT_API_KEY);
-      setApiSaved(creds);
+    const typed = redlib.trim();
+    const base = parseRedlib(typed);
+    if (typed && !base) { setError("The Redlib address must start with http:// or https://."); return; }
+    if (base !== redlibSaved) {
+      if (base) await storage.setItem(REDDIT_REDLIB_KEY, base);
+      else await storage.removeItem(REDDIT_REDLIB_KEY);
+      setRedlibSaved(base);
     }
     setSettingsOpen(false);
     void fetchPosts(draft, cacheKeyFor(draft));
@@ -502,26 +502,19 @@ export default function RedditWidget({
             <Chip c={c} active={(draft.order ?? "arrival") === "arrival"} onClick={() => setDraft(d => ({ ...d, order: "arrival" }))} title="Posts that newly made a top list go first">newest</Chip>
             <Chip c={c} active={draft.order === "date"} onClick={() => setDraft(d => ({ ...d, order: "date" }))} title="By when the post was made">post date</Chip>
           </SettingsField>
-          <SettingsGroup c={c} label="Reddit API" summary={api.clientId ? "Set up" : "Not set up"} hint="A script app from reddit.com/prefs/apps lifts the limit to 100 requests a minute and adds vote counts. Without it the public feed is used, which Reddit limits to about one request a minute. Shared by every Reddit widget.">
+          <SettingsGroup c={c} label="Source" summary={redlibSaved ? "Redlib" : "Reddit"} hint="Reddit limits how often posts can be read without signing in. A Redlib server reads Reddit for you without that limit: put its address here. Shared by every Reddit widget.">
             <SettingsInput
-              type="text"
-              value={api.clientId}
-              onChange={e => { setApiStatus({ ok: true, msg: "" }); setApi(a => ({ ...a, clientId: e.target.value })); }}
-              placeholder="Client ID"
+              type="url"
+              value={redlib}
+              onChange={e => { setRedlibStatus({ ok: true, msg: "" }); setRedlib(e.target.value); }}
+              placeholder="Redlib address, like http://redlib.home:8080"
               autoComplete="off"
               spellCheck={false}
             />
-            <SettingsInput
-              type="password"
-              value={api.clientSecret}
-              onChange={e => { setApiStatus({ ok: true, msg: "" }); setApi(a => ({ ...a, clientSecret: e.target.value })); }}
-              placeholder="Client secret"
-              autoComplete="new-password"
-            />
             <div className="flex items-center gap-2 min-w-0">
-              <SmallButton c={c} onClick={testApi} disabled={!api.clientId.trim() || !api.clientSecret.trim()}>Test</SmallButton>
-              {apiStatus.msg && (
-                <span className={`text-sm min-w-0 break-words ${apiStatus.ok ? `opacity-70 ${c.label}` : "text-red-400"}`}>{apiStatus.msg}</span>
+              <SmallButton c={c} onClick={testRedlib} disabled={!redlib.trim()}>Test</SmallButton>
+              {redlibStatus.msg && (
+                <span className={`text-sm min-w-0 break-words ${redlibStatus.ok ? `opacity-70 ${c.label}` : "text-red-400"}`}>{redlibStatus.msg}</span>
               )}
             </div>
           </SettingsGroup>

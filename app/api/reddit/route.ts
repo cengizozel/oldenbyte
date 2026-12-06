@@ -3,11 +3,18 @@ import { requireUser } from "@/lib/http";
 import { feedTtlMs } from "@/lib/feedCache";
 import { decodeEntities } from "@/lib/text";
 import { readSetting } from "@/lib/migrations";
-import { REDDIT_API_KEY, mapListing, parseRedditApi, type RedditApiConfig, type RedditPost as Post } from "@/lib/reddit";
+import { REDDIT_API_KEY, REDDIT_REDLIB_KEY, fromRedlib, mapListing, parseRedditApi, parseRedlib, type RedditApiConfig, type RedditPost as Post } from "@/lib/reddit";
+import { fetchForUser } from "@/lib/ssrf";
 import { mkdir, readFile, writeFile, rename } from "fs/promises";
 import path from "path";
 
-// Two ways in, best first:
+// The ways in, best first:
+//
+// 0. A Redlib instance the account names (setting `reddit-redlib`). Redlib
+//    keeps its own sign-in to Reddit with a far larger allowance, and serves
+//    each subreddit as RSS at /r/<sub>/top.rss?t=<period>. Its links point at
+//    itself and are mapped back to reddit.com (lib/reddit.ts). It has its own
+//    queue: Reddit's anonymous budget does not apply to it.
 //
 // 1. The official API, when the account has saved a Reddit script app's
 //    client id and secret (setting `reddit-api`, lib/reddit.ts). App-only
@@ -88,6 +95,45 @@ function throttled<T>(fn: () => Promise<T>): Promise<T> {
   });
   queueTail = run.catch(() => {});
   return run;
+}
+
+// ── Redlib ───────────────────────────────────────────────────────────────────
+type Source = { redlib: string | null; creds: RedditApiConfig | null; user: { role: string } };
+
+let redlibTail: Promise<unknown> = Promise.resolve();
+function redlibQueued<T>(fn: () => Promise<T>): Promise<T> {
+  const run = redlibTail.then(fn);
+  redlibTail = run.catch(() => {}).then(() => new Promise(r => setTimeout(r, 300)));
+  return run;
+}
+
+async function fetchRedlib(base: string, user: { role: string }, subreddit: string, period: string, limit: number): Promise<Post[]> {
+  const url = `${base}/r/${encodeURIComponent(subreddit)}/top.rss?t=${encodeURIComponent(period)}&limit=${limit}`;
+  const res = await fetchForUser(user, url, { headers: { Accept: "application/rss+xml" }, signal: AbortSignal.timeout(30_000) });
+  if (!res.ok) throw new Error(`Redlib ${res.status}`);
+  const xml = await res.text();
+  if (!xml.includes("<rss")) throw new Error("Redlib did not answer with a feed. Is RSS on (REDLIB_ENABLE_RSS=on)?");
+  const back = (u: string) => fromRedlib(decodeEntities(u), base);
+  return (xml.match(/<item>[\s\S]*?<\/item>/g) ?? [])
+    .slice(0, limit)
+    .map(item => {
+      const cdata = (name: string) => item.match(new RegExp(`<${name}[^>]*><!\\[CDATA\\[([\\s\\S]*?)\\]\\]></${name}>`))?.[1] ?? decodeEntities(tag(item, name));
+      // Its links and pictures point at Redlib: back to Reddit's own.
+      const content = cdata("content:encoded").replace(/(href|src)="(\/[^"]*)"/g, (_m, attr: string, u: string) => `${attr}="${back(u)}"`);
+      const enclosure = item.match(/<enclosure[^>]*url="([^"]+)"/)?.[1] ?? "";
+      const image = enclosure ? back(enclosure) : content.match(/<img[^>]*src="(https:\/\/[^"]+)"/)?.[1] ?? "";
+      return {
+        title: decodeEntities(tag(item, "title")),
+        link: back(tag(item, "link")),
+        pubDate: tag(item, "pubDate"),
+        score: 0,
+        subreddit,
+        content,
+        thumbnail: image,
+        image,
+      };
+    })
+    .filter(p => p.title && p.link);
 }
 
 function tag(xml: string, name: string): string {
@@ -181,10 +227,23 @@ async function fetchSubreddit(subreddit: string, period: string, limit: number):
 // Queued fetch shared by identical concurrent requests, cached on success.
 // A 429 goes back into the queue (which now waits for Reddit's reset) and is
 // retried until RETRY_FOR_MS has passed; other errors (403, 404) fail at once.
-function refresh(key: string, subreddit: string, period: string, limit: number, creds: RedditApiConfig | null): Promise<Post[]> {
+function refresh(key: string, subreddit: string, period: string, limit: number, src: Source): Promise<Post[]> {
   const running = inflight.get(key);
   if (running) return running;
   const p = (async () => {
+    // Through Redlib when one is set. If it fails, Reddit directly, so a
+    // stopped Redlib still leaves the widget something to try.
+    if (src.redlib) {
+      try {
+        const posts = await redlibQueued(() => fetchRedlib(src.redlib as string, src.user, subreddit, period, limit));
+        cache.set(key, { at: Date.now(), posts });
+        saveCacheSoon();
+        return posts;
+      } catch (err) {
+        console.warn(`[reddit] Redlib failed for r/${subreddit}, trying Reddit:`, String(err));
+      }
+    }
+    const creds = src.creds;
     const deadline = Date.now() + RETRY_FOR_MS;
     for (;;) {
       try {
@@ -215,7 +274,11 @@ export async function GET(request: NextRequest) {
   }
 
   await loadCache();
-  const creds = parseRedditApi((await readSetting(auth.id, REDDIT_API_KEY)).value);
+  const src: Source = {
+    redlib: parseRedlib((await readSetting(auth.id, REDDIT_REDLIB_KEY)).value),
+    creds: parseRedditApi((await readSetting(auth.id, REDDIT_API_KEY)).value),
+    user: auth,
+  };
   const force = request.nextUrl.searchParams.get("refresh") === "1";
   const key = `${subreddit.toLowerCase()}|${period}|${limit}`;
   const hit = cache.get(key);
@@ -228,14 +291,14 @@ export async function GET(request: NextRequest) {
     return NextResponse.json(hit.posts);
   }
   if (!force && hit && Date.now() - hit.at < STALE_MS) {
-    void refresh(key, subreddit, period, limit, creds).catch(() => {});
+    void refresh(key, subreddit, period, limit, src).catch(() => {});
     return NextResponse.json(hit.posts);
   }
 
   // Nothing usable cached: wait a little for the queue, then answer "queued"
   // (the fetch keeps going in the background and fills the cache) so the
   // widget can retry instead of a request hanging for many minutes.
-  const job = refresh(key, subreddit, period, limit, creds);
+  const job = refresh(key, subreddit, period, limit, src);
   job.catch(() => {});
   try {
     const posts = await Promise.race([
@@ -257,7 +320,18 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   const auth = await requireUser(request);
   if (auth instanceof NextResponse) return auth;
-  const body = (await request.json().catch(() => null)) as { clientId?: unknown; clientSecret?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { clientId?: unknown; clientSecret?: unknown; redlib?: unknown } | null;
+  // The settings card's test of a Redlib address: one small feed.
+  if (body && "redlib" in body) {
+    const base = parseRedlib(String(body.redlib ?? ""));
+    if (!base) return NextResponse.json({ error: "The address must start with http:// or https://." }, { status: 400 });
+    try {
+      const posts = await fetchRedlib(base, auth, "popular", "day", 1);
+      return posts.length ? NextResponse.json({ ok: true }) : NextResponse.json({ error: "Redlib answered, but with no posts." }, { status: 503 });
+    } catch (err) {
+      return NextResponse.json({ error: `Could not read from Redlib: ${String(err instanceof Error ? err.message : err)}` }, { status: 503 });
+    }
+  }
   const creds = parseRedditApi(JSON.stringify(body ?? {}));
   if (!creds) return NextResponse.json({ error: "Client ID and secret are both required." }, { status: 400 });
   tokens.delete(creds.clientId);

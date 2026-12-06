@@ -4,6 +4,30 @@
 
 export const REDDIT_API_KEY = "reddit-api";
 
+// A Redlib instance to read Reddit through (docs/widgets/reddit.md): its
+// address, one setting per account, shared by every Reddit widget.
+export const REDDIT_REDLIB_KEY = "reddit-redlib";
+
+// The stored address, cleaned, or null when unset or not an http(s) address.
+export function parseRedlib(raw: string | null | undefined): string | null {
+  const v = String(raw ?? "").trim().replace(/^"|"$/g, "").replace(/\/+$/, "");
+  return /^https?:\/\/[^\s/?#]+(\/[^\s?#]*)?$/i.test(v) ? v : null;
+}
+
+// Redlib serves Reddit's addresses on its own host (posts at /r/..., images
+// at /img/... and /preview/...). Back to Reddit's own, so links and pictures
+// work wherever the dashboard is opened, not only where Redlib is reachable.
+export function fromRedlib(url: string, base: string): string {
+  const u = url.trim();
+  const path = u.startsWith(base) ? u.slice(base.length) : u;
+  if (!path.startsWith("/")) return u;
+  if (path.startsWith("/r/") || path.startsWith("/u/") || path.startsWith("/user/")) return `https://www.reddit.com${path}`;
+  if (path.startsWith("/img/")) return `https://i.redd.it/${path.slice(5)}`;
+  if (path.startsWith("/preview/pre/")) return `https://preview.redd.it/${path.slice(13)}`;
+  if (path.startsWith("/preview/external-pre/")) return `https://external-preview.redd.it/${path.slice(22)}`;
+  return base + path;
+}
+
 export type RedditApiConfig = { clientId: string; clientSecret: string };
 
 // The stored credentials, or null when unset or incomplete (then the public
